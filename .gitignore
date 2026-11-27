@@ -32,3 +32,10 @@ data/*
 
 # notes folder
 notes/
+
+data/
+
+!report/results/cube_learning_curve.json
+!report/results/cube_limits.json
+!report/results/sponge_results.json
+!report/results/sponge_stats.json
