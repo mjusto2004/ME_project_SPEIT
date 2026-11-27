@@ -4,11 +4,14 @@ import torch.nn as nn
 
 
 class MLP(nn.Module):
-    def __init__(self):
+    def __init__(self, n_inputs = 3, n_outputs = 560):
         super().__init__()
 
+        self.n_inputs = n_inputs
+        self.n_outputs = n_outputs
+
         self.network = nn.Sequential(
-            nn.Linear(3, 128),
+            nn.Linear(self.n_inputs, 128),
             nn.ReLU(),
 
             nn.Linear(128, 256),
@@ -17,7 +20,7 @@ class MLP(nn.Module):
             nn.Linear(256, 256),
             nn.ReLU(),
 
-            nn.Linear(256, 560)
+            nn.Linear(256, self.n_outputs)
         )
 
     def forward(self, x):

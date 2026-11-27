@@ -16,7 +16,7 @@ import numpy as np
 from EasyFEA import Terminal, Folder, Models, ElemType, Simulations, PyVista
 from EasyFEA.Geoms import Circle, Domain, Point
 
-def run_simulation(T0, P0, h):
+def run_simulation(T0, P0, h, Tmax):
     '''Runs a simulation of the engine with the given power, temperature and h as inputs'''
     Terminal.Clear()
 
@@ -47,7 +47,7 @@ def run_simulation(T0, P0, h):
     print(power_surficial)
     # load
     T_ext=293 # K
-    Tmax = 10000 
+    #Tmax = 10000 
     #T0= 293
     N = 100
     dt = Tmax / N
