@@ -27,10 +27,10 @@ The question of this project is therefore:
 
 We worked on two problems, the second much harder than the first:
 
-+ *A fixed cube* (@sec-cube). Always the same geometry and the same mesh of 560 nodes. Only three
++ *A fixed cube* (Chapter 5). Always the same geometry and the same mesh of 560 nodes. Only three
   physical numbers change: initial temperature $T_0$, heat flux $Phi_0$ and cooling coefficient $h$.
   The output is a vector of 560 temperatures. This is a classic "parameters $->$ field" regression.
-+ *Random sponges* (@sec-sponge). A cube with 1 to 20 random spherical holes, heated through a
++ *Random sponges* (Chapter 6). A cube with 1 to 20 random spherical holes, heated through a
   random face. Every sample has its *own* mesh (from 271 to 2977 nodes), so the output has no fixed
   size and a node has no fixed meaning. Here the model must understand geometry, not only parameters.
 

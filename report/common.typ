@@ -1,9 +1,9 @@
 // Shared data, colours and helpers for the report. Imported by report.typ and every chapter.
 
-#let cube = json("results/cube_learning_curve.json")
-#let limits = json("results/cube_limits.json")
-#let sponge = json("results/sponge_results.json")
-#let sstats = json("results/sponge_stats.json")
+// #let cube = json("results/cube_learning_curve.json")
+// #let limits = json("results/cube_limits.json")
+// #let sponge = json("results/sponge_results.json")
+// #let sstats = json("results/sponge_stats.json")
 
 // sober, LaTeX-like palette: everything is black
 #let accent = black
