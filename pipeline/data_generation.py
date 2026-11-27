@@ -1,5 +1,5 @@
 
-from simulation import run_simulation
+from .simulation import run_simulation
 import numpy as np
 import random as rd
 import datetime
@@ -38,7 +38,7 @@ def save_dataset(N):
     # Generate a unique filename using the current date and time
     x = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     y = str(N)
-    name = "dataset_" + x + y + ".csv"
+    name = "MLP_dataset_" + x + y + ".csv"
 
     # Full file path
     path = folder / name
@@ -52,7 +52,7 @@ def save_dataset(N):
 
 def create_dataset_RNN(N):
     '''Creates a dataset of length N'''
-    D = np.zeros((N, 563))
+    D = np.zeros((N, 1123))
 
     for i in range(N):
         P0 = 30000
@@ -100,5 +100,5 @@ def save_dataset_RNN(N):
 
 
 if __name__ == "__main__":
-    save_dataset(90)
+    save_dataset_RNN(900)
 
