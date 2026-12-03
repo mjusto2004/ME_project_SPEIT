@@ -9,7 +9,7 @@ All simulations solve the transient heat equation in aluminium
 
 $ rho c (partial T) / (partial t) = k Delta T, quad
   -k (partial T) / (partial n) = h (T - T_"ext") "on cooled faces", quad
-  -k (partial T) / (partial n) = -Phi_0 "on the heated surface". $
+  -k (partial T) / (partial n) = +Phi_0 "on the heated surface". $
 
 The part starts at a uniform $T_0$, the air is at $T_"ext" = 20 °"C"$. Time integration uses a
 Crank–Nicolson scheme; the convection term is applied _explicitly_ (computed from the temperature of
