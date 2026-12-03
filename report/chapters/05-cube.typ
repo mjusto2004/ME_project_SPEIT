@@ -3,22 +3,21 @@
 = Models for the fixed cube <sec-cube>
 
 #figure(img("cube_learning_curve.png", w: 88%),
-  caption: [Error on the 100 independent simulations against the number of training simulations.
-  Shaded: 95 % confidence interval. Both axes are logarithmic: POD + GP is three orders of magnitude
+  caption: [Error on the 100 independent simulations against the dataset size $n$ (70 % of it is
+  used for fitting, 15 % for validation). Shaded: 95 % confidence interval. Both axes are logarithmic: POD + GP is three orders of magnitude
   better than the others from 90 simulations on.],
 ) <fig-learning>
 
 == Baseline: the mean field
 
 Predicting the mean training field everywhere gives an MAE of
-#fmt(get("mean", 720).sim_MAE, d: 1) °C. This is the bar to beat, and it shows that the fields vary a lot
+#fmt(get("mean", 720).sim_MAE, d: 1) °C. This is the reference error. It also shows that the fields vary a lot
 between simulations (37 to 98 °C on average).
 
 == Multi-layer perceptron (MLP)
 
-#idea(title: "Why")[The most direct idea: a neural network that takes the 3 inputs and outputs
-the 560 temperatures. It needs no knowledge of the physics or the mesh; this makes it the natural
-first try.]
+#idea(title: "Why")[The MLP maps the 3 inputs directly to the 560 temperatures, without knowledge
+of the physics or the mesh.]
 
 *How it works.* Four fully connected layers, $3 -> 128 -> 256 -> 256 -> 560$, with ReLU activations
 (243 k parameters). Inputs and outputs are standardised (zero mean, unit variance, from the training
@@ -44,11 +43,18 @@ smoothly to 0 over 1500 epochs).
   (@sec-coord) reaches 0.093 °C with 360 simulations.],
 ) <tab-cube>
 
-*Results.* The MLP works: with 720 simulations its error is 0.064 °C, 150 times lower than the
-baseline and 0.3 % of the temperature range. But it is _data hungry_: multiplying the data by 8 (90 to 720 simulations) divides the error by
+*Results.* With 720 simulations the MLP reaches 0.064 °C, 150 times lower than the baseline and
+0.3 % of the temperature range. Its accuracy, however, depends strongly on the amount of data:
+multiplying the data by 8 (90 to 720 simulations) divides the error by
 5 to 6, with no sign of a plateau. The cosine schedule is better at every size (−12 to −30 %). @fig-training explains why: with a constant rate, the validation error
-jumps up and down and early stopping picks a noisy point; with the cosine schedule, the end of
-training is calm and the network settles in a good minimum.
+jumps up and down and early stopping picks a noisy point; with the cosine schedule, the
+validation error decreases smoothly at the end of training.
+
+@fig-errmap shows where the MLP error comes from: the predicted field has the right shape, but it is
+shifted by an almost constant amount. The MLP treats its 560 outputs as independent numbers, whereas
+in the data they rise and fall together. This motivates POD (@sec-pod), which writes every field as a
+mean field plus a few fixed shapes, so that the model only has to predict a few weights instead of
+560 temperatures.
 
 #figure(img("cube_training_curves.png"),
   caption: [Training (solid) and validation (dashed) losses of the MLP. With 90 simulations the
@@ -65,11 +71,6 @@ training is calm and the network settles in a good minimum.
   is an almost uniform offset of −0.44 °C: the _shape_ of the field is right, its _level_ is not.
   POD + GP on the same case: 0.07 m°C on average, 0.4 m°C at worst.],
 ) <fig-errmap>
-
-#idea[@fig-errmap was the key observation. The MLP gets the shape right and the level wrong. Its
-560 outputs are 560 separate numbers, and it must learn on its own that they move together. If the
-fields really are "one shape whose level changes", we should give the model that structure instead
-of asking it to discover it. This led to POD.]
 
 #limit[
 - Needs many simulations: 720 runs to reach 0.06 °C, and still improving.
@@ -98,7 +99,7 @@ MLP with twice the data.
 - 560 network calls per field instead of one (still fast on a GPU).
 ]
 
-== POD + regression
+== POD + regression <sec-pod>
 
 #idea(title: "Why")[If all fields share a few shapes, we can write
 $T(bold(x)) approx overline(T)(bold(x)) + sum_(i=1)^k c_i phi_i (bold(x))$:
@@ -126,16 +127,16 @@ We tried two:
   mode 2 changes the contrast between channel and corners.],
 ) <fig-pod>
 
-*Results.* POD + GP is the clear winner: *0.0001 °C* with 720 simulations, and already 0.0003 °C
+*Results.* POD + GP gives the lowest error: *0.0001 °C* with 720 simulations, and already 0.0003 °C
 with 90. That is 600 times better than the best MLP trained on the same data; even with only 90
 simulations it is 190 times better than the MLP trained on 720. Fitting takes a few
 seconds on a CPU, without a GPU. POD + ridge stops at about 0.08 °C whatever the data size: its
 error comes from the limited list of features, not from a lack of data.
 
-Why is the GP so good here? The map $(T_0, Phi_0, h) -> (c_1, ..., c_5)$ is very smooth and has only
-3 inputs, and the FEM data has no noise. This is exactly the case where a GP is at its best: it
+The GP performs well because the map $(T_0, Phi_0, h) -> (c_1, ..., c_5)$ is smooth, has only 3
+inputs, and the FEM data has no noise. This is the setting where GP regression is most effective: it
 interpolates between training points with a smooth function whose smoothness it learns. A neural
-network, trained by stochastic gradient descent, never gets the last digits right.
+network trained by stochastic gradient descent does not reach this precision.
 
 #limit[
 - *Needs a minimum of data* (@fig-learning). With 10, 20 and 45 simulations the GP gives
@@ -149,9 +150,9 @@ network, trained by stochastic gradient descent, never gets the last digits righ
 - *Extrapolation* is still a weak spot (next section).
 ]
 
-== Limit test: extrapolation <sec-extrap>
+== Extrapolation test <sec-extrap>
 
-#idea(title: "Why")[A surrogate will be used for parameters a little outside what it saw. We trained
+#idea(title: "Why")[In practice, a surrogate may be queried slightly outside its training range. We trained
 each model again on the 482 training simulations with $h >= 100$ only, and tested on the 100
 independent simulations, 39 of which have $h < 100$, i.e. were never seen.]
 
@@ -170,11 +171,11 @@ independent simulations, 39 of which have $h < 100$, i.e. were never seen.]
 
 All models degrade outside the training range, and the further, the worse. The MLP goes from
 0.04 °C to 4.2 °C for $h < 70$ (×100); POD + GP from $3 times 10^(-5)$ to 0.065 °C (×2000, yet still
-the most accurate). Note also that inside the range, all three models are 2 to 11 times more accurate
+the most accurate). Inside the range, all three models are 2 to 11 times more accurate
 than in @tab-cube: the region $h < 100$, where parts are hot and still heating up, is where most of the
 error of every model comes from.
 
-== Speed
+== Inference time
 
 On a laptop CPU, one prediction takes about 2 ms for the MLP and the POD + GP model and 0.5 ms for
 POD + ridge, against about 1 s for one FEM run: a speed-up of 500 to 2000. A batch of 100 predictions

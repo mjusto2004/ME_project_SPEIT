@@ -20,12 +20,12 @@ The sampled ranges are the same for both problems:
 $T_0 in [273, 303] "K"$, $Phi_0 in [15 space 000, 30 space 000] "W/m"^2$,
 $h in [50, 200] "W/(m"^2"K)"$.
 
-#idea[A quick order of magnitude tells us what the data will look like. The cooling time of the
+An order-of-magnitude estimate indicates what to expect from the data. The cooling time of the
 cube is $tau approx rho c V \/ (h A) approx 2700 dot 896 \/ (6 h)$, i.e. about 1.1 h for
 $h = 100$ and 2.2 h for $h = 50$. After $10 space 000 "s" approx 2.8 "h"$, parts with strong
 cooling are close to steady state (temperature set by $Phi_0 \/ h$), while parts with weak cooling
-are still heating up (temperature also depends on $T_0$ and on time). We expect low-$h$ cases to be
-the hardest to learn, and we will see this again and again.]
+are still heating up (temperature also depends on $T_0$ and on time). We therefore expect low-$h$
+cases to be the hardest to learn.
 
 == Dataset 1: the fixed cube (`field` and `pointwise` kinds) <sec-cube-data>
 
@@ -43,8 +43,8 @@ on one CPU core.
       [mesh], [560 nodes, 2160 tetrahedra],
       [inputs], [$T_0$, $Phi_0$, $h$],
       [output], [560 temperatures (°C)],
-      [training set], [720 simulations (seed 1)],
-      [independent test], [100 simulations (seed 2)],
+      [training data], [720 simulations (seed 1): \ 504 training, 108 validation, 108 held out],
+      [test set], [100 independent simulations (seed 2)],
       [time to generate], [≈ 2 min for 720 on 6 cores])
     ]),
   caption: [The cube mesh, cut in half at $y = 0.5$. Red: the wall of the heated channel.],
@@ -81,19 +81,13 @@ The same simulations can be stored in two ways, which matter for the models:
 - `pointwise`: one row per (simulation, node), `[T0, Phi0, h, x, y, z, T]`. The model predicts one
   temperature at one point. 360 simulations give 201 600 rows.
 
-#idea(title: "History of the cube dataset")[The first dataset (90 simulations, $h in [150, 300]$,
-$T_0 in [146, 293] "K"$) was easy: with 360 simulations an MLP reached 0.008 °C. We then moved to
-the current, more realistic ranges (lower $h$, $T_0$ around room temperature). Lower $h$ means
-hotter parts that are further from steady state, and the same MLP fell to 0.18 °C. All results
-below use the current ranges. We also tried a "smart" sampling: at fixed $h$ the solver is linear
-in $T_0$ and $Phi_0$, so 40 values of $h$ with 3 runs each (120 runs) should be enough. Linearity
-was confirmed (to $10^(-12)$ °C), but the MLP did _worse_ (0.079 °C vs 0.039 °C with 90 random
-runs): a neural network does not know about this linearity and needs the $(T_0, Phi_0)$ plane to be
-covered. We went back to plain random sampling.]
+We also tested exploiting the solver's linearity in $(T_0, Phi_0)$ by sampling only $h$ densely
+(40 values × 3 runs); the MLP performed worse than with random sampling, because it needs the
+$(T_0, Phi_0)$ plane covered, so we kept random sampling.
 
 == Dataset 2: random sponges (`graph` kind) <sec-sponge-data>
 
-To move towards real parts, we made the geometry random. Each sample is the unit cube minus 1 to 20
+The second dataset uses random geometries, closer to real parts. Each sample is the unit cube minus 1 to 20
 spherical holes of the same radius $r in [0.05, 0.3] "m"$, with random centres; a draw that cuts the
 cube in several pieces is rejected and redrawn. Heat enters through one of the six outer faces,
 chosen at random; convection acts on every other boundary, *including the walls of the holes*.
@@ -134,26 +128,27 @@ the spec (JSON).
   small) give the hottest parts.],
 ) <fig-sponge-stats>
 
-#idea(title: "Checking the data before trusting it")[Two checks on the sponge data changed how we read
-every result that follows.
+== Data quality <sec-data-quality>
 
-*1. Rare numerical artefacts.* No node can be colder than both $T_0$ and the air (heat only comes in),
+Two checks on the sponge data affect the interpretation of the results.
+
+*Rare numerical artefacts.* No node can be colder than both $T_0$ and the air (heat only comes in),
 yet one training sponge out of 1000 has 4 nodes at up to 76 °C _below_ that bound. In an older
 sponge dataset, one sample had 7 nodes at up to 1691 °C while 99 % of its nodes stayed below
 87 °C. Both come from the explicit convection term on tiny elements that gmsh creates where holes
 almost touch. They are rare, but a single such node dominates an RMSE, so we report MAE per
 simulation.
 
-*2. The "truth" depends on the mesh.* We meshed the _same_ sponge at three resolutions:
+*Mesh dependence of the reference solution.* We meshed the _same_ sponge at three resolutions:
 #align(center, table(columns: 4, align: center,
   [`res`], [nodes], [mean T (°C)], [max T (°C)],
   [6], [556], [56.4], [105.2],
   [12], [2184], [55.7], [94.4],
   [25], [13 434], [55.3], [87.5]))
-The mean barely moves (1 °C), but the hot spot moves by 18 °C between `res` 6 and 25. Our training
-data (`res` 5–10) is therefore _not converged_: its hot spots are wrong by several degrees compared
-to a fine mesh. A model can never be more accurate than its data, and comparing predictions with
-coarse-mesh "truth" has an error floor of this size.]
+The mean temperature changes by less than 1 °C, the maximum by 18 °C between `res` 6 and 25. Our
+training data (`res` 5–10) is therefore _not converged_: its hot spots are wrong by several degrees
+compared to a fine mesh. Comparing predictions with coarse-mesh results has an error floor of this
+size.
 
 #figure(grid(columns: 3, gutter: 4pt, img("sponge_res_6.png"), img("sponge_res_12.png"), img("sponge_res_25.png")),
   caption: [The same sponge meshed with `res` = 6, 12 and 25 (556, 2184 and 13 434 nodes).],
