@@ -117,7 +117,7 @@ changes fastest.
 ) <fig-sponge-map25>
 
 #idea(title: "Why is the GNO not perfect at res 25?")[Two reasons, which we could separate.
-First, the "truth" itself changes with the mesh (@sec-sponge-data): the model learned the
+First, the "truth" itself changes with the mesh (@sec-data-quality): the model learned the
 coarse-mesh answer. Second, the GNO is slightly _too cold_ on fine meshes (bias
 #fmt(S("gno", "25").bias, d: 1) °C at `res` 25). Our explanation: its global state is an average over
 _nodes_, not over _volume_. gmsh puts relatively more nodes inside a fine mesh than on its faces, so the

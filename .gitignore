@@ -1,5 +1,6 @@
 # Python
-/.venv/
+/.venv
+/.venv.nosync/
 __pycache__/
 *.pyc
 .DS_Store
@@ -24,6 +25,7 @@ results/
 runs/
 Slurm_files/
 data/*
+figures/output/
 
 # shell files
 *.bat

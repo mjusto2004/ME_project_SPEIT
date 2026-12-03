@@ -26,7 +26,7 @@
   #strong[#title.] #body
 ]
 #let idea(title: "Remark", body) = remark(title, body)
-#let limit(body) = remark(emph[Limits], body)
+#let limit(body) = remark(emph[Limitations], body)
 #let img(path, w: 100%) = image("figures/" + path, width: w)
 
 // sponge results helpers
