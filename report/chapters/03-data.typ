@@ -12,7 +12,7 @@ $ rho c (partial T) / (partial t) = k Delta T, quad
   -k (partial T) / (partial n) = -Phi_0 "on the heated surface". $
 
 The part starts at a uniform $T_0$, the air is at $T_"ext" = 20 °"C"$. Time integration uses a
-Crank–Nicolson scheme; the convection term is applied _explicitly_ (computed from the temperature of
+Crank–Nicolson scheme; the convection term is applied explicitly (computed from the temperature of
 the previous step), because EasyFEA has no built-in Robin condition. The output is the temperature
 at every node at $t = 10 space 000 "s"$, in °C.
 
@@ -133,20 +133,20 @@ the spec (JSON).
 Two checks on the sponge data affect the interpretation of the results.
 
 *Rare numerical artefacts.* No node can be colder than both $T_0$ and the air (heat only comes in),
-yet one training sponge out of 1000 has 4 nodes at up to 76 °C _below_ that bound. In an older
+yet one training sponge out of 1000 has 4 nodes at up to 76 °C below that bound. In an older
 sponge dataset, one sample had 7 nodes at up to 1691 °C while 99 % of its nodes stayed below
 87 °C. Both come from the explicit convection term on tiny elements that gmsh creates where holes
 almost touch. They are rare, but a single such node dominates an RMSE, so we report MAE per
 simulation.
 
-*Mesh dependence of the reference solution.* We meshed the _same_ sponge at three resolutions:
+*Mesh dependence of the reference solution.* We meshed the same sponge at three resolutions:
 #align(center, table(columns: 4, align: center,
   [`res`], [nodes], [mean T (°C)], [max T (°C)],
   [6], [556], [56.4], [105.2],
   [12], [2184], [55.7], [94.4],
   [25], [13 434], [55.3], [87.5]))
 The mean temperature changes by less than 1 °C, the maximum by 18 °C between `res` 6 and 25. Our
-training data (`res` 5–10) is therefore _not converged_: its hot spots are wrong by several degrees
+training data (`res` 5–10) is therefore not converged: its hot spots are wrong by several degrees
 compared to a fine mesh. Comparing predictions with coarse-mesh results has an error floor of this
 size.
 
