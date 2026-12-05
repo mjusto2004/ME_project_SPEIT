@@ -16,13 +16,14 @@ hottest node ranges from 53 to 270 °C (@fig-sponge-stats).
 
 == Graph neural network (GNN)
 
-#idea(title: "Why")[Heat flows from node to neighbouring node. A _message-passing_ network copies this:
+#idea(title: "Why")[Heat flows from node to neighbouring node. A _message-passing_ network
+@gilmer2017mpnn copies this:
 each node holds a vector of numbers (its _state_); at every round it receives a message from each
 neighbour and updates its state. After $L$ rounds, a node has information from every node up to $L$
 links away. The same small networks are used at every node, so one model works on any mesh.]
 
 *How it works* (`models/gnn.py`, plain PyTorch).
-+ An MLP _encodes_ the 9 inputs of each node into a state of 64 numbers.
++ An MLP encodes the 9 inputs of each node into a state of 64 numbers.
 + $L$ times: for every link $j -> i$, an MLP computes a message from the states of $i$ and $j$; node
   $i$ averages its messages, and another MLP updates its state ($h_i <- h_i + "update"(h_i, "mean message")$).
 + A linear layer reads the temperature from the final state.
@@ -46,12 +47,14 @@ expected the GNN to fail on finer meshes, and finer meshes are exactly what a us
 more detail. A _neural operator_ is designed to be independent of the mesh: it works with physical
 distances.]
 
-*How it works* (`models/gno.py`, after Li et al. 2020, "Neural Operator: Graph Kernel Network").
+*How it works* (`models/gno.py`, after the graph kernel network of Li et al. @li2020gkn).
 - The neighbours of a node are the nodes within a ball of radius 0.15 m, whatever the mesh. Six
   rounds therefore reach 0.9 m at any resolution.
-- A message depends on the states of both nodes and on their _relative position_
-  $(Delta x, Delta y, Delta z) \/ 0.15$ and distance. Averaging the messages estimates an integral
-  over the ball, and an integral does not depend on how finely the ball is sampled.
+- A message depends on the states of both nodes and on their relative position
+  $(Delta x, Delta y, Delta z) \/ 0.15$ and distance. Averaging the messages approximates an integral
+  over the ball, which does not depend on the mesh provided the nodes sample the ball uniformly in
+  volume. Gmsh meshes do not fully satisfy this condition, which contributes to the bias discussed
+  in @sec-gno-residual.
 - On a fine mesh a ball holds hundreds of nodes; at most 24 are drawn at random (a new draw at every
   training step, which also acts as a regulariser).
 - At every round, the mean state of the whole sponge is given back to every node, so every node knows
@@ -95,7 +98,7 @@ The result is clear (@fig-sponge-resolution):
 
 - *Both GNNs break down on fine meshes*, and in opposite directions. At `res` 25 the 4-round GNN is
   on average #fmt(calc.abs(S("gnn", "25").bias), d: 1) °C too cold, and the 8-round GNN
-  #fmt(S("gnn8", "25").bias, d: 1) °C too hot. Both are _worse than predicting a constant_. The
+  #fmt(S("gnn8", "25").bias, d: 1) °C too hot. Both are worse than predicting a constant. The
   better GNN on coarse meshes (8 rounds) is the worse one on fine meshes: it relies even more on
   "how many links", which is exactly what changes.
 - *The GNO degrades gently*: from #sm("gno", "7") °C to #sm("gno", "25") °C at `res` 25, i.e. 4 times
@@ -116,14 +119,17 @@ changes fastest.
   ±30 °C. MAE: GNN-4 15.2 °C, GNN-8 80.5 °C, GNO 3.1 °C.],
 ) <fig-sponge-map25>
 
-#idea(title: "Why is the GNO not perfect at res 25?")[Two reasons, which we could separate.
-First, the "truth" itself changes with the mesh (@sec-data-quality): the model learned the
-coarse-mesh answer. Second, the GNO is slightly _too cold_ on fine meshes (bias
-#fmt(S("gno", "25").bias, d: 1) °C at `res` 25). Our explanation: its global state is an average over
-_nodes_, not over _volume_. gmsh puts relatively more nodes inside a fine mesh than on its faces, so the
-share of nodes on the heated face falls from 10.3 % (training) to 5.6 % (`res` 25). The global average
-then "sees" less heating than there really is. Weighting each node by its volume would fix this; it is
-the next thing to try.]
+=== Sources of the residual error at res 25 <sec-gno-residual>
+
+Two factors likely contribute to the GNO error of #sm("gno", "25") °C at `res` 25, although the
+present experiments do not separate their effects. First, the reference
+solution itself changes with the mesh (@sec-data-quality): the model was trained on coarse-mesh
+solutions. Second, the GNO is slightly too cold on fine meshes (bias
+#fmt(S("gno", "25").bias, d: 1) °C at `res` 25). A plausible explanation is that its global state is
+an average over _nodes_, not over _volume_. gmsh places relatively more nodes inside a fine mesh than
+on its faces, so the share of nodes on the heated face falls from 10.3 % (training) to 5.6 %
+(`res` 25), and the global average under-represents the heat input. Weighting each node by its volume
+is expected to reduce this bias; it has not yet been tested (@sec-conclusion).
 
 == Where the errors are
 

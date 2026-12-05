@@ -4,8 +4,8 @@
 
 #figure(img("cube_learning_curve.png", w: 88%),
   caption: [Error on the 100 independent simulations against the dataset size $n$ (70 % of it is
-  used for fitting, 15 % for validation). Shaded: 95 % confidence interval. Both axes are logarithmic: POD + GP is three orders of magnitude
-  better than the others from 90 simulations on.],
+  used for fitting, 15 % for validation). Shaded: 95 % confidence interval. Both axes are logarithmic: from 90 simulations on, POD + GP has an
+  error two to three orders of magnitude lower than the other models.],
 ) <fig-learning>
 
 == Baseline: the mean field
@@ -21,9 +21,9 @@ of the physics or the mesh.]
 
 *How it works.* Four fully connected layers, $3 -> 128 -> 256 -> 256 -> 560$, with ReLU activations
 (243 k parameters). Inputs and outputs are standardised (zero mean, unit variance, from the training
-set). We minimise the mean squared error with Adam (learning rate $10^(-3)$, batch 64) and keep the
+set). We minimise the mean squared error with Adam @kingma2015adam (learning rate $10^(-3)$, batch 64) and keep the
 epoch with the best validation error. We compared two schedules: a constant learning rate with early
-stopping (patience 30 epochs), and a *cosine* schedule (10 warm-up epochs, then the rate decreases
+stopping (patience 30 epochs), and a *cosine* schedule @loshchilov2017sgdr (10 warm-up epochs, then the rate decreases
 smoothly to 0 over 1500 epochs).
 
 #figure(
@@ -82,7 +82,7 @@ mean field plus a few fixed shapes, so that the model only has to predict a few 
 == Coordinate MLP <sec-coord>
 
 #idea(title: "Why")[The field MLP has 560 separate outputs. Instead, we can ask a network for the
-temperature _at one point_: $(T_0, Phi_0, h, x, y, z) -> T$. The same weights then serve every node,
+temperature at one point: $(T_0, Phi_0, h, x, y, z) -> T$. The same weights then serve every node,
 so 360 simulations give 201 600 training examples instead of 360, and the model is not tied to a
 mesh: it can be queried at any point.]
 
@@ -106,15 +106,15 @@ $T(bold(x)) approx overline(T)(bold(x)) + sum_(i=1)^k c_i phi_i (bold(x))$:
 a mean field plus $k$ fixed shapes (_modes_) with weights $c_i$. Then the learning problem shrinks
 from "3 inputs $->$ 560 outputs" to "3 inputs $->$ $k$ numbers", which needs far less data.]
 
-*How it works.* _Proper Orthogonal Decomposition_ (POD) finds the best such shapes: it is a singular
+*How it works.* _Proper Orthogonal Decomposition_ (POD) @holmes1996pod finds the best such shapes: it is a singular
 value decomposition (SVD) of the centred training fields. @fig-pod shows how fast the energy decays:
 the first mode alone carries 99.5 % of the variance, three modes 99.9998 %, five modes all but
 $10^(-9)$. We keep $k = 5$ modes. A regressor then predicts $(c_1, ..., c_5)$ from $(T_0, Phi_0, h)$.
 We tried two:
 
-- *Ridge regression* (regularisation chosen by cross-validation) on 9 hand-made features suggested by
+- *Ridge regression* @hoerl1970ridge (regularisation chosen by cross-validation) on 9 hand-made features suggested by
   the physics: $T_0, Phi_0, h, Phi_0\/h, T_0\/h, 1\/h, Phi_0 h, T_0 h, h^2$;
-- *Gaussian process* (GP) regression, one per mode, with an anisotropic RBF kernel (one length scale
+- *Gaussian process* (GP) regression @rasmussen2006gp, one per mode, with an anisotropic RBF kernel (one length scale
   per input) and a small noise term, hyper-parameters fitted by maximum likelihood.
 
 #figure(

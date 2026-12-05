@@ -25,9 +25,10 @@ The path of the project, in a few sentences:
 + *A neural network can learn a 3D temperature field*, but a plain MLP needs hundreds of simulations
   and gets the overall level wrong more than the shape.
 + *Looking at the structure of the data paid off more than tuning the network.* The fields of the cube
-  live in a 3- to 5-dimensional space (POD). Once we used this, a classical Gaussian process beat every
-  neural network by three orders of magnitude, on a CPU, with 90 simulations. When the problem allows
-  it, this is the method to use.
+  are described almost exactly by 3 to 5 POD modes. Predicting the
+  mode weights with a Gaussian process gave an error 600 times lower than the best MLP with the same
+  720 simulations, and 190 times lower with only 90 simulations, on a CPU. For fixed-mesh problems with
+  few parameters, this approach is preferable to a neural network.
 + *Varying the geometry changes everything.* No fixed-size model applies; graph models do, and reach
   about 3 °C (5 % of the range).
 + *Being right on the test set is not enough.* Our best model on training-like meshes (GNN-8) is the
@@ -35,8 +36,8 @@ The path of the project, in a few sentences:
   keeps working when the mesh changes. Testing outside the training conditions (finer meshes, new
   values of $h$) was the most informative experiment of the project.
 + *Check the data.* The coarse-mesh reference moves by up to 18 °C at hot spots when the mesh is
-  refined, and rare samples contain impossible temperatures. These facts set the floor of every score
-  above.
+  refined, and rare samples contain impossible temperatures. These facts set a lower bound on the
+  error that can be measured for the sponge models; the cube results are not affected.
 
 == Next steps
 

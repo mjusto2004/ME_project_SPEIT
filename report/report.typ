@@ -122,4 +122,5 @@
 #include "chapters/05-cube.typ"
 #include "chapters/06-sponge.typ"
 #include "chapters/07-conclusion.typ"
+#include "chapters/09-references.typ"
 #include "chapters/08-appendix.typ"

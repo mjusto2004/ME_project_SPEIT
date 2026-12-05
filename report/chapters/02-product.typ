@@ -28,7 +28,7 @@ The main design choices are:
 - *Self-describing datasets.* Every `name.csv` comes with a `name.json` (the _spec_): input names,
   ranges, number of outputs, mesh identifier and _kind_ (`field`, `pointwise` or `graph`, see
   @sec-data). Mixing a dataset and a model that do not fit (for example a 560-output MLP on a
-  sponge dataset) is caught _before_ training, with a message listing the models that do fit.
+  sponge dataset) is caught before training, with a message listing the models that do fit.
 - *Model registry.* Models are registered by name (`mlp`, `coord_mlp`, `pod`,
   `gnn`, `gno`) and built from the spec, so the same code adapts to any number of inputs or nodes.
   Adding a model is one file (tutorials in `docs/`).
@@ -36,7 +36,7 @@ The main design choices are:
   dataset is identical whatever the number of parallel workers. Checkpoints store the model, its
   arguments, the scaling statistics and the exact split.
 - *Splitting by simulation.* Data is split 70 / 15 / 15 % (training / validation / held out)
-  _by simulation_, never by row. With one row per
+  by simulation, never by row. With one row per
   node, a row split would put nodes of the same simulation in training and test, and the test score
   would be far too optimistic.
 - *Evaluation* (`infer`): errors per simulation with confidence intervals, an independent test
@@ -45,5 +45,6 @@ The main design choices are:
   with a cutting plane to see inside the part.
 
 The package has 95 automated tests (`pytest`) that run without the FEM solver. Simulations use the
-open-source FEM library *EasyFEA* and the mesher *gmsh*; models use *PyTorch* and *scikit-learn*.
+open-source FEM library *EasyFEA* @easyfea and the mesher *gmsh* @geuzaine2009gmsh; models use
+*PyTorch* @paszke2019pytorch and *scikit-learn* @pedregosa2011sklearn.
 

@@ -2,11 +2,11 @@
 
 = Error metrics and evaluation protocol <sec-protocol>
 
-All errors are in °C (a temperature _difference_, so 1 °C = 1 K).
+All errors are in °C (a temperature difference, so 1 °C = 1 K).
 
 - *MAE per simulation*: the mean absolute error over the nodes of one simulation, then averaged over
   simulations. Each simulation weighs the same, whatever its number of nodes. This is our main score.
-- *95 % confidence interval*: obtained by bootstrap, i.e. by re-drawing the test simulations with
+- *95 % confidence interval*: obtained by bootstrap @efron1993bootstrap, i.e. by re-drawing the test simulations with
   replacement 2000 times. The nodes of one simulation are strongly correlated, so the simulation, not
   the node, is the independent unit. If the intervals of two models overlap, the test set cannot
   separate them.
