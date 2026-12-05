@@ -18,9 +18,9 @@ to map inputs to fields. Once trained, a prediction takes about a millisecond.
 This project addresses the following question:
 
 #align(center, block(width: 88%)[
-  _Can a machine-learning model predict the full 3D temperature field of a part, from its physical
+  #text(style: "italic")[Can a machine-learning model predict the full 3D temperature field of a part, from its physical
   parameters (and later from its geometry), accurately enough to replace the solver, and with how
-  much data?_
+  much data?]
 ])
 
 == Test cases
