@@ -3,9 +3,10 @@
 = Models for the fixed cube <sec-cube>
 
 #figure(img("cube_learning_curve.png", w: 88%),
-  caption: [Error on the 100 independent simulations as a function of the number of training
-  simulations. Shaded areas: 95 % confidence intervals. Both axes are logarithmic. From 90
-  simulations onwards, POD + GP is three orders of magnitude more accurate than the other models.],
+  caption: [Error on the 100 independent simulations as a function of the dataset size (70 % of it is
+  used for fitting, 15 % for validation). Shaded areas: 95 % confidence intervals. Both axes are
+  logarithmic. From 90 simulations onwards, the error of POD + GP is two to three orders of magnitude
+  lower than that of the other models.],
 ) <fig-learning>
 
 == Baseline: mean field
@@ -22,10 +23,10 @@ mesh, which makes it the natural first model.]
 
 *Method.* The network has four fully connected layers, $3 -> 128 -> 256 -> 256 -> 560$, with ReLU
 activations (243 k parameters). Inputs and outputs are standardised (zero mean and unit variance,
-computed on the training set). The mean squared error is minimised with Adam
+computed on the training set). The mean squared error is minimised with Adam @kingma2015adam
 (learning rate $10^(-3)$, batch size 64), and the epoch with the lowest validation error is kept.
 Two learning-rate schedules were compared: a constant rate with early stopping (patience of 30
-epochs), and a *cosine* schedule (10 warm-up epochs, then a smooth decrease to
+epochs), and a *cosine* schedule @loshchilov2017sgdr (10 warm-up epochs, then a smooth decrease to
 0 over 1500 epochs).
 
 #figure(
@@ -165,23 +166,23 @@ nodes were not evaluated.
 - A full field requires 560 network evaluations instead of one (still fast on a GPU).
 ])
 
-== POD + regression
+== POD + regression <sec-pod>
 
 #idea(title: "Motivation")[If all fields share a small number of spatial patterns, they can be
 written as $T(bold(x)) approx overline(T)(bold(x)) + sum_(i=1)^k c_i phi_i (bold(x))$: a mean field
 plus $k$ fixed patterns (_modes_) with coefficients $c_i$. The learning problem then reduces from
 "3 inputs $->$ 560 outputs" to "3 inputs $->$ $k$ coefficients", which requires much less data.]
 
-*Method.* _Proper Orthogonal Decomposition_ (POD) computes the optimal modes in the
+*Method.* _Proper Orthogonal Decomposition_ (POD) @holmes1996pod computes the optimal modes in the
 least-squares sense, by a singular value decomposition (SVD) of the centred training fields.
 @fig-pod shows the decay of the variance: the first mode alone explains 99.5 % of the variance,
 three modes 99.9998 %, and five modes all but $10^(-9)$. We keep $k = 5$ modes. A regression model
 then predicts $(c_1, ..., c_5)$ from $(T_0, Phi_0, h)$. Two regressors were compared:
 
-- *ridge regression*, with the regularisation strength selected by
+- *ridge regression* @hoerl1970ridge, with the regularisation strength selected by
   cross-validation, on 9 features derived from the physics: $T_0, Phi_0, h, Phi_0\/h, T_0\/h, 1\/h,
   Phi_0 h, T_0 h, h^2$;
-- *Gaussian process* (GP) regression, one per mode, with an anisotropic RBF kernel
+- *Gaussian process* (GP) regression @rasmussen2006gp, one per mode, with an anisotropic RBF kernel
   (one length scale per input) and a small noise term; the hyper-parameters are fitted by maximum
   likelihood.
 

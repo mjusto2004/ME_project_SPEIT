@@ -37,6 +37,8 @@
 #set par(justify: true, leading: 0.55em, spacing: 0.55em, first-line-indent: 1.5em)
 #show math.equation: set text(font: "New Computer Modern Math")
 #show raw: set text(font: "DejaVu Sans Mono", size: 8.5pt)
+// no italics anywhere (_..._ renders upright); section 1.1 uses an explicit text(style: "italic")
+#show emph: it => it.body
 #show link: set text(fill: black)
 #show ref: set text(fill: black)
 #set list(indent: 1em, spacing: 0.55em)
@@ -122,7 +124,5 @@
 #include "chapters/05-cube.typ"
 #include "chapters/06-sponge.typ"
 #include "chapters/07-conclusion.typ"
-
-#bibliography("refs.bib", title: [References], style: "ieee")
-
+#include "chapters/09-references.typ"
 #include "chapters/08-appendix.typ"

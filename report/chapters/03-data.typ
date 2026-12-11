@@ -45,8 +45,8 @@ takes about one second on one CPU core.
       [mesh], [560 nodes, 2160 tetrahedra],
       [inputs], [$T_0$, $Phi_0$, $h$],
       [output], [560 temperatures (°C)],
-      [training set], [720 simulations (seed 1)],
-      [independent test], [100 simulations (seed 2)],
+      [training data], [720 simulations (seed 1): \ 504 training, 108 validation, 108 held out],
+      [test set], [100 independent simulations (seed 2)],
       [generation time], [≈ 2 min for 720 on 6 cores])
     ]),
   caption: [Cube mesh, cut at $y = 0.5$. Red: wall of the heated channel.],
@@ -141,8 +141,9 @@ of three files: the node table (CSV), the edge list (`_edges.npz`) and the spec 
   cooling (small $h$) produce the hottest parts.],
 ) <fig-sponge-stats>
 
-#idea(title: "Data verification")[Two checks of the sponge data affect the interpretation of all
-subsequent results.
+== Data quality <sec-data-quality>
+
+Two checks of the sponge data affect the interpretation of all subsequent results.
 
 *1. Rare numerical artefacts.* Since heat only enters the part, no node can be colder than both
 $T_0$ and the ambient air. Nevertheless, one training sponge out of 1000 contains 4 nodes up to
@@ -162,7 +163,7 @@ The mean temperature changes by about 1 °C, but the maximum temperature changes
 `res` 6 and 25. The training data (`res` 5–10) is therefore _not mesh-converged_: its hot-spot
 temperatures differ by several degrees from those of a fine mesh. A model cannot be more accurate
 than its training data, and any comparison with a coarse-mesh reference has an error floor of this
-order.]
+order.
 
 #figure(grid(columns: 3, gutter: 4pt, img("sponge_res_6.png"), img("sponge_res_12.png"), img("sponge_res_25.png")),
   caption: [The same sponge meshed with `res` = 6, 12 and 25 (556, 2184 and 13 434 nodes).],

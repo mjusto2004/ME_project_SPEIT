@@ -37,8 +37,8 @@ The main design decisions, and the problem each one addresses, are the following
 - *Reproducibility.* Each simulation receives a random seed derived from the dataset seed, so a
   dataset does not depend on the number of parallel workers. Checkpoints store the model weights,
   the constructor arguments, the normalisation statistics and the exact data split.
-- *Split by simulation.* Data is split into 70 / 15 / 15 % (training, validation, test) _by
-  simulation_, never by row. With one row per node, a split by row would place nodes of the same
+- *Split by simulation.* Data is split into 70 / 15 / 15 % (training / validation / held out) by
+  simulation, never by row. With one row per node, a split by row would place nodes of the same
   simulation in both the training and the test sets, and the test error would be strongly
   underestimated.
 - *Evaluation* (`infer`). Errors are computed per simulation and reported with confidence
@@ -49,4 +49,5 @@ The main design decisions, and the problem each one addresses, are the following
 
 The package is covered by 95 automated tests (`pytest`) that run without the FEM solver.
 Simulations use the open-source FEM library EasyFEA @easyfea and the mesh generator gmsh
-@geuzaine2009gmsh; the models are implemented with PyTorch and scikit-learn.
+@geuzaine2009gmsh; the models are implemented with PyTorch
+@paszke2019pytorch and scikit-learn @pedregosa2011sklearn.

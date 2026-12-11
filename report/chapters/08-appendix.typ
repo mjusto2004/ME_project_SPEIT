@@ -20,8 +20,10 @@ uv run me-project-speit generate -n 20 --kind graph --res 18 --seed 13 --output-
 uv run me-project-speit generate -n 12 --kind graph --res 25 --seed 14 --output-dir data/report
 ```
 
-The files are then renamed as in the scripts (`cube_train_all720`, `cube_independent_100`,
-`cube_pointwise_360`, `cube_pointwise_independent_100`, `sponge_train_1000`, `sponge_test_res<r>`).
+Each command writes `dataset_<timestamp>_<n>.csv` with its `.json` spec (and, for sponges, an
+`_edges.npz` file). The scripts expect these files renamed, in the order of the commands above, to
+`cube_train_all720`, `cube_independent_100`, `cube_pointwise_360`, `cube_pointwise_independent_100`,
+`sponge_train_1000` and `sponge_test_res<r>` (r = 7, 12, 18, 25), keeping each suffix.
 Experiments and figures:
 
 ```bash
@@ -36,4 +38,6 @@ typst compile report/report.typ
 ```
 
 Hardware: laptop with an NVIDIA RTX 5070 Laptop GPU (8 GB). The GNO run (12 rounds, bf16,
-batches of 16, 100 epochs, about 50 min) peaks at 2.8 GB of GPU memory.
+batches of 16, 100 epochs, about 50 min) peaks at 2.8 GB of GPU memory. Software: Python ≥ 3.13,
+PyTorch ≥ 2.15, scikit-learn ≥ 1.9.1 and EasyFEA ≥ 7.3.0; the exact versions used are pinned in
+`uv.lock`.

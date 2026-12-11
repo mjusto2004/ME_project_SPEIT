@@ -19,9 +19,9 @@ trained, a prediction takes about one millisecond.
 This project addresses the following question:
 
 #align(center, block(width: 88%)[
-  _Can a machine-learning model predict the full three-dimensional temperature field of a part from
+  #text(style: "italic")[Can a machine-learning model predict the full three-dimensional temperature field of a part from
   its physical parameters, and then from its geometry, with an accuracy sufficient to replace the
-  solver? How many simulations does it require?_
+  solver? How many simulations does it require?]
 ])
 
 == Two test cases
@@ -42,4 +42,4 @@ The study is organised around two problems of increasing difficulty:
 @sec-product presents the software developed for the project, @sec-data the physical model and the
 datasets, and @sec-protocol the error metrics. Each family of models is then described in the same
 order: motivation, method, results and limitations. Framed remarks give the reasoning that led from
-one model to the next; those titled _Limits_ summarise the limitations of each approach.
+one model to the next; those titled _Limitations_ summarise the limitations of each approach.
