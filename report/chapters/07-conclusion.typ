@@ -4,6 +4,12 @@
 
 == Summary of the results
 
+The project started from a simple question: can a learned model replace the finite-element solver
+for the temperature field of a part? Two problems were studied. The first is a fixed cube, where
+only three physical parameters vary. The second is a set of random sponges, where the geometry and
+the mesh change from one sample to the next. @tab-summary gathers the best result of each family of
+models on the two problems. All models were evaluated with the protocol of @sec-protocol.
+
 #figure(
   table(columns: 5, align: (left, left, right, left, left),
     [Problem], [Model], [MAE (°C)], [Strength], [Main limitation],
@@ -21,7 +27,11 @@
   simulations, all other cube models on 720. Sponges: 150-simulation test split.],
 ) <tab-summary>
 
-The main findings of the project are the following.
+The table answers the initial question in two ways. On the fixed cube, a surrogate model can replace
+the solver: the error is a small fraction of a degree, and a prediction takes milliseconds instead
+of a second. On the sponges, graph models can handle a mesh that changes from one sample to the
+next, but their error stays at a few degrees. Five lessons follow from these results and from the
+experiments of @sec-cube and @sec-sponge.
 
 + *A neural network can learn a three-dimensional temperature field*, but a standard MLP requires
   hundreds of simulations, and its error is dominated by the temperature level rather than by the
@@ -45,6 +55,10 @@ The main findings of the project are the following.
 
 == Perspectives
 
+The limitations above suggest the next steps. The sponge models are limited first by the quality of
+the reference data, then by mesh transfer, and only then by the architecture. The perspectives below
+are listed in that order. The last ones extend the scope of the problem.
+
 - *Improved sponge data*: finer meshes (or a mesh-convergence study), an implicit convection term to
   remove the artefacts, and automatic rejection of samples that violate physical bounds.
 - *Better mesh transfer*: volume-weighted averages in the GNO, to test whether they reduce its bias
@@ -55,3 +69,13 @@ The main findings of the project are the following.
   sponges), and physical constraints in the loss function (energy balance).
 - *Time dependence*: prediction of the full history $T(bold(x), t)$ rather than the final field
   only.
+
+These results are consistent with the state of the art. Regressing POD coefficients is a standard
+non-intrusive reduced-order model, with neural networks @hesthaven2018nirom or Gaussian processes
+@guo2018gpr, and it is well suited to fixed meshes with few parameters. For variable geometries,
+recent models go beyond the graph networks used here: GINO @li2023gino maps the irregular mesh onto
+a regular grid where a Fourier neural operator @li2021fno is applied, Transolver @wu2024transolver
+replaces message passing by attention between learned groups of points, and physics-informed
+networks @raissi2019pinn add the residual of the governing equation to the loss. These would be
+natural next steps for the sponges. Our results show, however, that their mesh transfer must be
+tested rather than assumed, and that a fair comparison first requires better reference data.

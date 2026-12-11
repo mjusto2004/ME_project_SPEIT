@@ -51,7 +51,19 @@ cover 80 cm on a coarse mesh but only 16 cm on a fine one, and the mean over the
 changes meaning when a node has 40 neighbours instead of 10. The GNN was therefore expected to fail
 on finer meshes, which are precisely the meshes a user would provide to obtain more detail. A
 _neural operator_ is designed to be independent of the discretisation: it operates on physical
-distances.]
+distances (@fig-receptive).]
+
+#figure(
+  grid(columns: 1, gutter: 6pt,
+    img("receptive_field_not_dense.png", w: 82%), [(a) coarse mesh],
+    img("receptive_field_dense.png", w: 82%), [(b) fine mesh],
+  ),
+  caption: [Neighbourhood of the centre node (cross) in one round, on a 2D schematic mesh. Left:
+  standard message passing (GNN), whose neighbours are the nodes linked by an edge. Right: GNO,
+  whose neighbours are the nodes within a fixed physical radius (green ball). On the coarse mesh
+  (a) both neighbourhoods have a similar size. On the fine mesh (b) the GNN neighbourhood shrinks
+  with the edge length, while the GNO ball keeps the same size and contains many more nodes.],
+) <fig-receptive>
 
 *Method* (`models/gno.py`, based on the graph kernel network of Li et al. @li2020gkn).
 - Each node is encoded from the same 7 inputs as in the GNNs.

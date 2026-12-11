@@ -23,10 +23,10 @@ mesh, which makes it the natural first model.]
 
 *Method.* The network has four fully connected layers, $3 -> 128 -> 256 -> 256 -> 560$, with ReLU
 activations (243 k parameters). Inputs and outputs are standardised (zero mean and unit variance,
-computed on the training set). The mean squared error is minimised with Adam @kingma2015adam
+computed on the training set). The mean squared error is minimised with Adam
 (learning rate $10^(-3)$, batch size 64), and the epoch with the lowest validation error is kept.
 Two learning-rate schedules were compared: a constant rate with early stopping (patience of 30
-epochs), and a *cosine* schedule @loshchilov2017sgdr (10 warm-up epochs, then a smooth decrease to
+epochs), and a *cosine* schedule (10 warm-up epochs, then a smooth decrease to
 0 over 1500 epochs).
 
 #figure(
@@ -179,10 +179,10 @@ least-squares sense, by a singular value decomposition (SVD) of the centred trai
 three modes 99.9998 %, and five modes all but $10^(-9)$. We keep $k = 5$ modes. A regression model
 then predicts $(c_1, ..., c_5)$ from $(T_0, Phi_0, h)$. Two regressors were compared:
 
-- *ridge regression* @hoerl1970ridge, with the regularisation strength selected by
+- *ridge regression*, with the regularisation strength selected by
   cross-validation, on 9 features derived from the physics: $T_0, Phi_0, h, Phi_0\/h, T_0\/h, 1\/h,
   Phi_0 h, T_0 h, h^2$;
-- *Gaussian process* (GP) regression @rasmussen2006gp, one per mode, with an anisotropic RBF kernel
+- *Gaussian process* (GP) regression, one per mode, with an anisotropic RBF kernel
   (one length scale per input) and a small noise term; the hyper-parameters are fitted by maximum
   likelihood.
 

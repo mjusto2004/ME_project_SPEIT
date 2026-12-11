@@ -49,5 +49,4 @@ The main design decisions, and the problem each one addresses, are the following
 
 The package is covered by 95 automated tests (`pytest`) that run without the FEM solver.
 Simulations use the open-source FEM library EasyFEA @easyfea and the mesh generator gmsh
-@geuzaine2009gmsh; the models are implemented with PyTorch
-@paszke2019pytorch and scikit-learn @pedregosa2011sklearn.
+@geuzaine2009gmsh; the models are implemented with PyTorch and scikit-learn.
