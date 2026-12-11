@@ -18,6 +18,14 @@ from . import config
 from .base import Simulation
 
 
+def boundary_flag(n_nodes: int, boundary: np.ndarray, heated: np.ndarray) -> np.ndarray:
+    """Per-node boundary flag: 1 on the heated face, -1 on other exterior nodes, 0 in the interior."""
+    flag = np.zeros(n_nodes, dtype=np.int8)
+    flag[boundary] = -1
+    flag[heated] = 1
+    return flag
+
+
 class SpongeSimulation(Simulation):
     """Cube with random spherical holes and a mesh that changes at every run."""
 
@@ -99,7 +107,9 @@ class SpongeSimulation(Simulation):
         - ``temperature``: (n_nodes,) in deg C after ``config.T_MAX``;
         - ``coord``: (n_nodes, 3) node coordinates;
         - ``connect``: (n_tetrahedra, 4) node indices of each tetrahedron;
-        - ``heated``: (n_nodes,) bool, True on the nodes of the heated face.
+        - ``heated``: (n_nodes,) int8, ``1`` on the heated face, ``-1`` on
+          other exterior boundary nodes (outer faces and hole walls), ``0`` in
+          the interior of the mesh.
         """
         p = cls.resolve_params(params)
         t0, flux, h, r, res = p["T0"], p["Phi0"], p["h"], p["r"], p["res"]
@@ -115,8 +125,8 @@ class SpongeSimulation(Simulation):
         boundary = np.unique(np.concatenate([g.nodes for g in mesh.Get_list_groupElem(2)]))
 
         axis, value = config.FACES[face]
-        heated = np.isclose(coord[:, axis], value)
-        is_heated_boundary = heated[boundary]
+        is_heated = np.isclose(coord[:, axis], value)
+        is_heated_boundary = is_heated[boundary]
 
         # Convection is applied explicitly (EasyFEA has no Robin term), which is only
         # stable if h*dt < rho*c*(element size). Use more, shorter steps when the mesh
@@ -140,4 +150,4 @@ class SpongeSimulation(Simulation):
         if not np.isfinite(temperature).all() or not (t_min < temperature.min() and temperature.max() < t_max):
             return None  # the time integration diverged: discard this draw
 
-        return temperature, coord, connect, heated
+        return temperature, coord, connect, boundary_flag(len(coord), boundary, is_heated)

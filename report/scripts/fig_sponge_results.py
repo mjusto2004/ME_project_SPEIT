@@ -46,7 +46,8 @@ def resolution_plot(results):
     fig, ax = plt.subplots(figsize=(6.4, 3.6))
     xs = [7, 12, 18, 25]
     ax.axvspan(4.5, 10.5, color="#999999", alpha=0.15)
-    ax.text(7.5, 40, "training\nresolutions", ha="center", fontsize=8, color="#444444")
+    ax.text(7.5, 0.03, "training\nresolutions", transform=ax.get_xaxis_transform(), ha="center",
+            va="bottom", fontsize=8, color="#444444")
     ax.plot(xs, [results["mean"][str(x)]["sim_MAE"] for x in xs], "o--", color="#999999", label="mean temperature")
     for name, (label, c) in MODELS.items():
         if name not in results:

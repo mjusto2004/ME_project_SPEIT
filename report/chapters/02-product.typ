@@ -1,11 +1,12 @@
 #import "../common.typ": *
 
-= The product: a small surrogate-modelling toolkit <sec-product>
+= Software: a surrogate-modelling toolkit <sec-product>
 
-Before comparing models, we needed a way to compare them _fairly_ and _repeatably_. Early on,
-every experiment was a separate script with its own data loading, its own split and its own error
-formula, and results could not be compared. We therefore turned the project into a Python package,
-`me_project_speit`, with one command-line tool, `me-project-speit`.
+Comparing models requires that they are trained and evaluated under identical, reproducible
+conditions. In the first weeks of the project, each experiment was a separate script with its own
+data loading, data split and error formula, and the results could not be compared. The code was
+therefore reorganised into a Python package, `me_project_speit`, with a single command-line
+interface, `me-project-speit` (@fig-pipeline).
 
 #figure(
   {
@@ -20,29 +21,32 @@ formula, and results could not be compared. We therefore turned the project into
       box_("infer / plot", [errors per simulation, \ 3D viewer]),
     )
   },
-  caption: [The pipeline. Each arrow is one command of `me-project-speit`.],
+  caption: [Processing pipeline. Each arrow corresponds to one command of `me-project-speit`.],
 ) <fig-pipeline>
 
-The main design choices, and the problem each one solves:
+The main design decisions, and the problem each one addresses, are the following.
 
-- *A dataset describes itself.* Every `name.csv` comes with a `name.json` (the _spec_): input names,
-  ranges, number of outputs, mesh identifier and _kind_ (`field`, `pointwise` or `graph`, see
-  @sec-data). Mixing a dataset and a model that do not fit (for example a 560-output MLP on a
-  sponge dataset) is caught _before_ training, with a message listing the models that do fit.
-- *A model declares what it accepts.* Models are registered by name (`mlp`, `coord_mlp`, `pod`,
-  `gnn`, `gno`) and built from the spec, so the same code adapts to any number of inputs or nodes.
-  Adding a model is one file (tutorials in `docs/`).
-- *Reproducibility.* Every simulation gets its own random seed derived from the dataset seed, so a
-  dataset is identical whatever the number of parallel workers. Checkpoints store the model, its
-  arguments, the scaling statistics and the exact split.
-- *Honest splitting.* Data is split 70 / 15 / 15 % _by simulation_, never by row. With one row per
-  node, a row split would put nodes of the same simulation in training and test, and the test score
-  would be far too optimistic.
-- *Honest evaluation* (`infer`): errors per simulation with confidence intervals, an independent test
-  set made with another seed, and a warning when test parameters are outside the training ranges.
-- *Looking at the fields*: a PyVista 3D viewer shows true, predicted and error fields side by side,
-  with a cutting plane to see inside the part.
+- *Self-describing datasets.* Every `name.csv` file is accompanied by a `name.json` file (the
+  _spec_) that lists the input names and ranges, the number of outputs, the mesh identifier and the
+  dataset _kind_ (`field`, `pointwise` or `graph`, see @sec-data). An incompatible pairing of
+  dataset and model, for example a 560-output MLP applied to a sponge dataset, is rejected before
+  training, with a message listing the compatible models.
+- *Model registry.* Models are registered by name (`mlp`, `coord_mlp`, `pod`, `gnn`, `gno`) and
+  instantiated from the spec, so that the same code adapts to any number of inputs or nodes. A new
+  model is added as a single file; tutorials are provided in `docs/`.
+- *Reproducibility.* Each simulation receives a random seed derived from the dataset seed, so a
+  dataset does not depend on the number of parallel workers. Checkpoints store the model weights,
+  the constructor arguments, the normalisation statistics and the exact data split.
+- *Split by simulation.* Data is split into 70 / 15 / 15 % (training, validation, test) _by
+  simulation_, never by row. With one row per node, a split by row would place nodes of the same
+  simulation in both the training and the test sets, and the test error would be strongly
+  underestimated.
+- *Evaluation* (`infer`). Errors are computed per simulation and reported with confidence
+  intervals; an independent test set is generated with a different seed, and a warning is issued
+  when test parameters lie outside the training ranges.
+- *Visual inspection.* A 3D viewer based on PyVista displays the reference,
+  predicted and error fields side by side, with a cutting plane to inspect the interior of the part.
 
-The package has 95 automated tests (`pytest`) that run without the FEM solver. Simulations use the
-open-source FEM library *EasyFEA* and the mesher *gmsh*; models use *PyTorch* and *scikit-learn*.
-
+The package is covered by 95 automated tests (`pytest`) that run without the FEM solver.
+Simulations use the open-source FEM library EasyFEA @easyfea and the mesh generator gmsh
+@geuzaine2009gmsh; the models are implemented with PyTorch and scikit-learn.

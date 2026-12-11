@@ -93,6 +93,7 @@ me-project-speit train --dataset data_test --model mlp --epochs 300 --device aut
 | `--layers` | `4` | message-passing rounds (`gnn` only) |
 | `--n-modes`, `--regressor` | `5`, `gp` | `pod` only: POD modes kept, regression of their coefficients (`gp` or `ridge`) |
 | `--radius`, `--max-neighbours`, `--eval-neighbours`, `--exclude-inputs` | `0.15`, `24`, = max, `res` | `gno` only, see [below](#the-gno-model-train-on-coarse-meshes-predict-on-fine-ones) |
+| `--heads`, `--slices`, `--mlp-ratio`, `--dropout` | `8`, `32`, `2`, `0` | `transolver` only, see [below](#the-transolver-model-physics-attention) |
 | `--test-dataset` | | extra independent test set (same inputs and mesh); reports `Independent test MAE` |
 | `--weight-decay` | 0 | L2 penalty of the optimizer (`mlp`, `coord_mlp`, `gnn`) |
 | *model options* | | each model declares its own (`train --model <name> --help` lists them) |
@@ -113,7 +114,7 @@ The data is split 70/15/15 (train/validation/test). Inputs and outputs are stand
 - `best_model.pt` – weights, model name and arguments, dataset spec, normalisation statistics, split indices, dataset path;
 - `history.csv` – per-epoch train/validation metrics and learning rate (`lr`, the rate of the first batch of the epoch).
 
-**Learning-rate schedules** (`mlp`, `coord_mlp`, `gnn`, `gno`; `pod` has no learning rate):
+**Learning-rate schedules** (`mlp`, `coord_mlp`, `gnn`, `gno`, `transolver`; `pod` has no learning rate):
 
 - `--scheduler cosine`: after `--warmup` epochs rising linearly to `--lr`, the rate follows a cosine down to `--min-lr` at the last epoch, updated at every batch. The decay is spread over `--epochs`, so set a realistic `--epochs` (e.g. 300–500) and a `--patience` large enough not to stop the run in the middle of it (`train` prints a note otherwise).
 - `--scheduler plateau`: the rate is multiplied by `--plateau-factor` after `--plateau-patience` epochs without a better validation MSE, never below `--min-lr`; training stops when the rate is at `--min-lr` and still not improving. Keep `--patience` larger than `--plateau-patience`, e.g. `--scheduler plateau --plateau-patience 10 --patience 40 --min-lr 1e-6`.
@@ -171,6 +172,15 @@ me-project-speit show --dataset data/data_test.csv --ids 0 1
 
 Opens an interactive 3D plot per simulation, with a shared colour scale.
 
+Graph datasets (random sponges) work too, as meshes coloured by temperature.
+They store only the links between nodes, so the tetrahedra are rebuilt from them
+for display (a few extra elements are possible). This needs PyVista. `--half`
+cuts the part at y = 0.5, to see inside:
+
+```bash
+me-project-speit show --dataset data/<graph_dataset>.csv --ids 0 1 --half
+```
+
 ### 5. Plot a training run
 
 ```bash
@@ -226,7 +236,7 @@ Each dataset type is a subclass of the abstract `Dataset` (`src/me_project_speit
 |---------------|-------|-----|-----------------|--------|
 | `field` (default) | `FieldDataset` | one per simulation | `T0, Phi0, h` → all 560 node temperatures | `mlp`, `pod` |
 | `pointwise` | `PointwiseDataset` | one per (simulation, node) | `T0, Phi0, h, x, y, z` → temperature at that node | `coord_mlp` |
-| `graph` | `GraphDataset` | one per node; every simulation has its own mesh | `T0, Phi0, h, r, res, x, y, z, heated` + the node connections → temperature at that node | `gnn`, `gno` |
+| `graph` | `GraphDataset` | one per node; every simulation has its own mesh | `T0, Phi0, h, r, res, x, y, z, heated` + the node connections → temperature at that node | `gnn`, `gno`, `transolver` |
 
 A `pointwise` dataset has `n_simulations × 560` rows, with the rows of one simulation contiguous (`rows_per_sample` in the JSON). Train/validation/test are split **per simulation**, never per row, so the nodes of a test simulation never leak into training. Each model lists the dataset classes it accepts (`supported_datasets`); training `mlp` on a pointwise dataset (or `coord_mlp` on a field one) stops immediately with an error listing the models that do fit.
 
@@ -275,6 +285,20 @@ uv run me-project-speit infer --dataset <test_res10> --no-plot    # then res 18 
 ```
 
 Compare with `--model gnn` on the same files. Part of the error at a new resolution is not the model's: the reference temperatures of a coarse finite-element mesh are themselves less accurate than those of a fine one.
+
+#### The `transolver` model: physics attention
+
+`transolver` (`models/transolver.py`, after Wu et al. 2024, "Transolver: A Fast Transformer Solver for PDEs on General Geometries") treats each simulation as a point cloud and gives every node a view of the whole part at every layer, at a cost linear in the number of nodes:
+
+- each node is softly assigned (softmax) to `--slices` learned *physical states*, separately in each of the `--heads` heads; the assignment depends on the node's state, not its index, so it works on any mesh;
+- each slice is summarised by the weighted mean of its nodes (one token per slice), ordinary attention runs between these few tokens, and each node gets back the mix of updated tokens it was assigned to;
+- no neighbour search and no mesh links; as in `gno`, the mesh edges only tell the simulations of a batch apart, and `--exclude-inputs` defaults to `r res`.
+
+Defaults: `--hidden 128 --layers 6 --heads 8 --slices 32 --mlp-ratio 2` (`--hidden` must be a multiple of `--heads`).
+
+```bash
+uv run me-project-speit train --dataset dataset_20261205_184641_500 --model transolver     --batch-size 4 --epochs 100 --scheduler cosine --warmup 5 --patience 100 --device cuda
+```
 
 > **Extending the project?** Step-by-step guides are in [`docs/`](docs/README.md): [add a dataset](docs/tutorials/01-add-a-dataset.md), [add a simulation parameter](docs/tutorials/02-add-a-simulation-parameter.md), [add a model](docs/tutorials/03-add-a-model.md), [add a dataset type](docs/tutorials/04-add-a-dataset-type.md), [checklist and troubleshooting](docs/tutorials/05-checklist-and-troubleshooting.md).
 

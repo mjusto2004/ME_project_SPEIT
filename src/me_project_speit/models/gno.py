@@ -17,8 +17,11 @@ links ("8 links away") and changes meaning when the mesh is refined. Here:
   in evaluation, so predictions are reproducible);
 - a global state (mean of all the nodes of the simulation) is given back to
   every node at each round, so every node knows about the whole part;
-- inputs describing the mesh rather than the physics (``res`` by default) are
-  ignored.
+- inputs describing the mesh generator rather than the physics (``r``, ``res``
+  by default) are ignored;
+- in training each round is gradient-checkpointed: only the node states are
+  kept for backpropagation, the (much larger) edge activations are recomputed,
+  so adding rounds costs little GPU memory.
 
 The mesh edges given by the dataset are only used to tell the simulations of a
 batch apart (see :func:`simulation_ids`).
@@ -26,10 +29,12 @@ batch apart (see :func:`simulation_ids`).
 
 from __future__ import annotations
 
+import argparse
 from collections.abc import Sequence
 
 import torch
 from torch import nn
+from torch.utils.checkpoint import checkpoint
 
 from ..datasets.graph import GraphDataset
 from .base import IncompatibleError, SurrogateModel
@@ -105,8 +110,12 @@ class GNO(SurrogateModel):
         Neighbours drawn in evaluation (``None``: ``max_neighbours``). More gives a
         less noisy average at a higher cost.
     exclude_inputs : sequence of str
-        Inputs the model ignores (default ``res``: the mesh resolution, which
-        must not matter). Names absent from the dataset are skipped.
+        Inputs the model ignores (default ``("r", "res")``: hole radius and
+        mesh resolution). Names absent from the dataset are skipped.
+    grad_checkpoint : bool
+        Recompute each round during backpropagation instead of storing its
+        edge activations (training only). Peak memory then barely depends on
+        ``layers``, at the cost of a slower step (about 30 %).
     """
 
     supported_datasets = (GraphDataset,)
@@ -116,12 +125,13 @@ class GNO(SurrogateModel):
         n_inputs: int,
         n_outputs: int,
         input_names: Sequence[str] | None = None,
-        hidden: int | Sequence[int] = 128,
-        layers: int = 6,
+        hidden: int | Sequence[int] = 256,
+        layers: int = 12,
         radius: float = 0.15,
         max_neighbours: int = 24,
         eval_neighbours: int | None = None,
-        exclude_inputs: Sequence[str] = ("res",),
+        exclude_inputs: Sequence[str] = ("r", "res"),
+        grad_checkpoint: bool = True,
     ):
         super().__init__()
         names = list(input_names) if input_names is not None else [f"in{i}" for i in range(n_inputs)]
@@ -136,6 +146,7 @@ class GNO(SurrogateModel):
         width = hidden if isinstance(hidden, int) else hidden[0]
         self.radius, self.k = float(radius), int(max_neighbours)
         self.k_eval = int(eval_neighbours or max_neighbours)
+        self.grad_checkpoint = bool(grad_checkpoint)
         self.ignored_inputs = [n for n in names if n in exclude_inputs]
         self.register_buffer("keep", torch.tensor([i for i, n in enumerate(names) if n not in exclude_inputs]))
         self.register_buffer("coord_idx", torch.tensor([names.index(c) for c in COORDS]))
@@ -170,6 +181,8 @@ class GNO(SurrogateModel):
                             help="neighbours drawn per node in evaluation (default: --max-neighbours)")
         parser.add_argument("--exclude-inputs", nargs="*", metavar="NAME",
                             help="inputs ignored by the model ('--exclude-inputs' alone: none)")
+        parser.add_argument("--grad-checkpoint", action=argparse.BooleanOptionalAction, default=None,
+                            help="recompute each round in backpropagation to save GPU memory")
 
     @classmethod
     def add_fit_arguments(cls, parser):
@@ -201,13 +214,22 @@ class GNO(SurrogateModel):
             )[:, None]
 
         h = self.encoder(x[:, self.keep])
-        for message, glob, update in zip(self.message, self.glob, self.update):
-            m = message(torch.cat([h[src], h[dst], edge_attr], dim=1))
-            local = torch.zeros_like(h).index_add_(0, dst, m) / degree
-            pooled = torch.zeros(n_groups, h.shape[1], device=x.device, dtype=h.dtype).index_add_(0, groups, h)
-            g = glob(pooled / group_size)[groups]
-            h = h + update(torch.cat([h, local, g], dim=1))
+        args = (src, dst, edge_attr, degree, groups, group_size, n_groups)
+        checkpointed = self.grad_checkpoint and self.training and torch.is_grad_enabled()
+        for i in range(len(self.message)):
+            if checkpointed:
+                h = checkpoint(self._round, i, h, *args, use_reentrant=False)
+            else:
+                h = self._round(i, h, *args)
         return self.head(h)
+
+    def _round(self, i, h, src, dst, edge_attr, degree, groups, group_size, n_groups):
+        """Round ``i`` of message passing: local average over the ball, global mean, residual update."""
+        m = self.message[i](torch.cat([h[src], h[dst], edge_attr], dim=1))
+        local = torch.zeros_like(h, dtype=m.dtype).index_add_(0, dst, m) / degree
+        pooled = torch.zeros(n_groups, h.shape[1], device=h.device, dtype=h.dtype).index_add_(0, groups, h)
+        g = self.glob[i](pooled / group_size)[groups]
+        return h + self.update[i](torch.cat([h, local, g], dim=1))
 
     def fit(self, train_loader, val_loader, **kwargs):
         return self._fit_loop(train_loader, val_loader, **kwargs)

@@ -79,6 +79,51 @@ def test_radius_neighbours_stay_in_ball_and_simulation():
     assert len(src) == int(d.sum())
 
 
+def test_gno_default_hidden_and_checkpoint_compat(tmp_path):
+    ds = make_dataset()
+    default_model = build_model("gno", ds.spec)
+    assert default_model.encoder[0].out_features == 256
+    assert len(default_model.message) == 12
+
+    # Older checkpoint saved without 'hidden'/'layers' in model_kwargs (legacy 128 x 6 default)
+    legacy = build_model("gno", ds.spec, hidden=128, layers=6)
+    ckpt_path = tmp_path / "legacy.pt"
+    torch.save(
+        {
+            "spec": ds.spec.to_dict(),
+            "model_name": "gno",
+            "model_kwargs": {},
+            "model_state_dict": legacy.state_dict(),
+            "x_mean": torch.zeros(ds.spec.n_inputs),
+            "x_std": torch.ones(ds.spec.n_inputs),
+            "y_mean": torch.zeros(ds.spec.n_outputs),
+            "y_std": torch.ones(ds.spec.n_outputs),
+        },
+        ckpt_path,
+    )
+    loaded = Predictor(ckpt_path)
+    assert loaded.model.encoder[0].out_features == 128
+    assert len(loaded.model.message) == 6
+
+
+def test_grad_checkpoint_gives_same_outputs_and_gradients():
+    ds = make_dataset()
+    x, edges = batch_of(ds, [0, 2])
+    x, edges = torch.as_tensor(x), torch.as_tensor(edges)
+    results = []
+    for flag in (False, True):
+        torch.manual_seed(0)
+        model = build_model("gno", ds.spec, hidden=16, layers=3, radius=0.4, max_neighbours=8,
+                            grad_checkpoint=flag).train()
+        torch.manual_seed(1)  # same neighbour draw
+        out = model(x, edges)
+        out.square().mean().backward()
+        results.append((out.detach(), [p.grad.clone() for p in model.parameters()]))
+    (out0, g0), (out1, g1) = results
+    assert torch.allclose(out0, out1)
+    assert all(torch.allclose(a, b, atol=1e-6) for a, b in zip(g0, g1))
+
+
 def test_gno_is_compatible_with_graphs_only():
     assert "gno" in compatible_models(make_spec())
     field = DatasetSpec("f", ["T0", "Phi0", "h"], 560, mesh_id="cube_560")
@@ -100,6 +145,23 @@ def test_res_is_ignored_and_evaluation_is_reproducible():
 
     model = build_model("gno", ds.spec, hidden=16, layers=2, exclude_inputs=[]).eval()
     assert not torch.equal(model(x, edges), model(changed, edges))
+
+
+def test_r_and_res_are_ignored_by_default():
+    names = ["P0", "r", "res", "x", "y", "z", "heated"]
+    spec = DatasetSpec(
+        name="legacy", input_names=names, n_outputs=1, mesh_id="variable", kind="graph",
+        rows_per_sample=None,
+    )
+    model = build_model("gno", spec, hidden=16, layers=2, radius=0.4, max_neighbours=8).eval()
+    assert model.ignored_inputs == ["r", "res"]
+    x = torch.rand(20, len(names))
+    edges = torch.stack([torch.arange(19), torch.arange(1, 20)])
+    out = model(x, edges)
+    changed = x.clone()
+    changed[:, names.index("r")] += 10.0
+    changed[:, names.index("res")] += 50.0
+    assert torch.equal(out, model(changed, edges))
 
 
 def test_coordinates_cannot_be_excluded():
@@ -133,18 +195,24 @@ def test_train_cli_options(tmp_path):
     path = make_dataset().save(tmp_path / "toy.csv")
     main(["train", "--dataset", str(path), "--model", "gno", "--hidden", "8", "--layers", "1",
           "--radius", "0.5", "--max-neighbours", "4", "--eval-neighbours", "16",
-          "--exclude-inputs", "res", "heated", "--epochs", "1", "--device", "cpu",
+          "--exclude-inputs", "res", "heated", "--no-grad-checkpoint", "--epochs", "1", "--device", "cpu",
           "--output-dir", str(tmp_path / "run")])
     ckpt = torch.load(tmp_path / "run" / "best_model.pt", weights_only=True)
     assert ckpt["model_kwargs"] == {"hidden": 8, "layers": 1, "radius": 0.5, "max_neighbours": 4,
-                                    "eval_neighbours": 16, "exclude_inputs": ["res", "heated"]}
+                                    "eval_neighbours": 16, "exclude_inputs": ["res", "heated"],
+                                    "grad_checkpoint": False}
     assert Predictor(tmp_path / "run" / "best_model.pt").model.ignored_inputs == ["res", "heated"]
 
 
 def test_generate_ranges():
-    spec = GraphDataset.with_ranges(GraphDataset.build_spec(), {"res": (8, 12)})
-    assert spec.input_ranges["res"] == (8, 12)
+    mesh_ranges, input_ranges = GraphDataset._split_ranges({"res": (8, 12), "r": (0.1, 0.2)})
+    assert mesh_ranges == {"r": (0.1, 0.2), "res": (8, 12)}
+    assert input_ranges == {}
+    assert "r" not in GraphDataset.build_spec().input_names
+    assert "res" not in GraphDataset.build_spec().input_names
+    with pytest.raises(ValueError, match="Range of 'res'"):
+        GraphDataset._split_ranges({"res": (12, 8)})
     with pytest.raises(ValueError, match="not a varied parameter"):
-        GraphDataset.with_ranges(GraphDataset.build_spec(["T0", "Phi0"]), {"res": (8, 12)})
+        GraphDataset.with_ranges(GraphDataset.build_spec(["T0", "Phi0"]), {"h": (50, 200)})
     with pytest.raises(SystemExit):
         main(["generate", "-n", "1", "--kind", "graph", "--res", "8", "12", "14"])

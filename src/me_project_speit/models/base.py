@@ -23,6 +23,24 @@ class IncompatibleError(ValueError):
 
 
 SCHEDULERS = ("none", "cosine", "plateau")
+PRECISIONS = ("fp32", "bf16", "fp16", "auto")
+
+
+def resolve_amp_dtype(precision: str, device: torch.device) -> torch.dtype | None:
+    """Autocast dtype for ``precision`` on ``device`` (``None`` = full float32)."""
+    if precision not in PRECISIONS:
+        raise ValueError(f"Unknown precision '{precision}'. Available: {list(PRECISIONS)}")
+    if precision == "fp32":
+        return None
+    if precision == "auto":
+        if device.type != "cuda":
+            return None
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    if precision == "bf16":
+        return torch.bfloat16
+    if device.type != "cuda":
+        raise ValueError("fp16 mixed precision requires CUDA; use 'bf16' or 'fp32' on CPU.")
+    return torch.float16
 
 
 class LRSchedule:
@@ -153,15 +171,22 @@ class SurrogateModel(nn.Module, ABC):
         (physical) values instead of the normalised ones the loaders give.
         """
 
-    def evaluate(self, loader: DataLoader, device: torch.device, y_std: torch.Tensor):
+    def evaluate(
+        self, loader: DataLoader, device: torch.device, y_std: torch.Tensor, precision: str = "fp32"
+    ):
         """Normalized MSE and real-unit MAE / RMSE over ``loader``."""
         self.eval()
+        amp_dtype = resolve_amp_dtype(precision, device)
         sq_norm = abs_real = sq_real = 0.0
         count = 0
         with torch.no_grad():
             for batch in loader:
                 *inputs, target = (t.to(device, non_blocking=True) for t in batch)
-                difference = self(*inputs) - target
+                with torch.amp.autocast(
+                    device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None
+                ):
+                    pred = self(*inputs)
+                difference = pred.float() - target.float()
                 real_difference = difference * y_std
                 sq_norm += difference.square().sum().item()
                 abs_real += real_difference.abs().sum().item()
@@ -174,9 +199,10 @@ class SurrogateModel(nn.Module, ABC):
         on_epoch=None, on_best=None, weight_decay: float = 0.0,
         scheduler: str = "none", warmup: int = 0, min_lr: float = 0.0,
         plateau_patience: int = 10, plateau_factor: float = 0.5,
+        precision: str = "fp32",
     ) -> int:
         """Standard training: Adam (with optional ``weight_decay``) + MSE on batches shaped
-        ``(*inputs, target)``, early stopping, optional learning-rate schedule.
+        ``(*inputs, target)``, early stopping, optional learning-rate schedule and mixed precision.
 
         ``scheduler``:
 
@@ -188,6 +214,9 @@ class SurrogateModel(nn.Module, ABC):
           ``plateau_patience`` epochs without a better validation MSE, never below
           ``min_lr``; training stops when it is at ``min_lr`` and still not improving.
         """
+        amp_dtype = resolve_amp_dtype(precision, device)
+        use_scaler = amp_dtype is torch.float16 and device.type == "cuda"
+        scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
         schedule = LRSchedule(scheduler, lr, epochs, len(train_loader), warmup, min_lr,
                               plateau_patience, plateau_factor)
         optimizer = torch.optim.Adam(self.parameters(), lr=schedule.lr, weight_decay=weight_decay)
@@ -204,15 +233,23 @@ class SurrogateModel(nn.Module, ABC):
                 *inputs, target = (t.to(device, non_blocking=True) for t in batch)
                 schedule.apply(optimizer)
                 optimizer.zero_grad()
-                loss = criterion(self(*inputs), target)
-                loss.backward()
-                optimizer.step()
+                with torch.amp.autocast(
+                    device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None
+                ):
+                    loss = criterion(self(*inputs), target)
+                if use_scaler:
+                    scaler.scale(loss).backward()
+                    scaler.step(optimizer)
+                    scaler.update()
+                else:
+                    loss.backward()
+                    optimizer.step()
                 total += loss.item() * target.numel()
                 count += target.numel()
                 bar.set_postfix(loss=f"{total / count:.4f}")
             train_mse = total / count
 
-            val_mse, val_mae, val_rmse = self.evaluate(val_loader, device, y_std)
+            val_mse, val_mae, val_rmse = self.evaluate(val_loader, device, y_std, precision=precision)
             if not math.isfinite(val_mse):
                 raise RuntimeError("Non-finite validation loss.")
             if on_epoch:

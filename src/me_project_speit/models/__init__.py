@@ -19,6 +19,7 @@ from .registry import (
 from .mlp import MLP, CoordMLP  # noqa: E402
 from .gnn import GNN  # noqa: E402
 from .gno import GNO  # noqa: E402
+from .transolver import Transolver  # noqa: E402
 from .pod import PODSurrogate  # noqa: E402
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "CoordMLP",
     "GNN",
     "GNO",
+    "Transolver",
     "PODSurrogate",
     "IncompatibleError",
     "SurrogateModel",

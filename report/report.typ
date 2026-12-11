@@ -99,7 +99,7 @@
   #v(6.5cm)
   #text(20pt)[Learning 3D temperature fields \ with neural surrogates]
   #v(1.2em)
-  #text(13pt)[From a fixed cube to random porous parts: \ what we built, what we tried, what worked and why]
+  #text(13pt)[Surrogate models of transient heat conduction, \ from a fixed cube to parts with random cavities]
   #v(2.5em)
   #text(12pt)[ME project SPEIT]
   #v(1em)
@@ -122,4 +122,7 @@
 #include "chapters/05-cube.typ"
 #include "chapters/06-sponge.typ"
 #include "chapters/07-conclusion.typ"
+
+#bibliography("refs.bib", title: [References], style: "ieee")
+
 #include "chapters/08-appendix.typ"

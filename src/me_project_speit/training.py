@@ -14,7 +14,7 @@ import torch
 
 from .datasets import DEFAULT_DATA_DIR, load_dataset, load_spec, resolve_dataset
 from .models import build_model, check_compatible
-from .models.base import LRSchedule
+from .models.base import LRSchedule, PRECISIONS, resolve_amp_dtype
 from .utils import select_device, timestamp, to_plain
 
 
@@ -40,6 +40,7 @@ class TrainConfig:
     min_lr: float = 0.0  # cosine: final rate; plateau: lowest rate
     plateau_patience: int = 10  # plateau: epochs without progress before the rate is reduced
     plateau_factor: float = 0.5  # plateau: the rate is multiplied by this at each reduction
+    precision: str = "fp32"  # "fp32", "bf16", "fp16" or "auto" (mixed precision)
 
     def __post_init__(self):
         self.dataset = Path(self.dataset)
@@ -54,6 +55,8 @@ class TrainConfig:
             or self.patience < 1
         ):
             raise ValueError("epochs, batch_size, patience and lr must be positive")
+        if self.precision not in PRECISIONS:
+            raise ValueError(f"Unknown precision '{self.precision}'. Available: {list(PRECISIONS)}")
         self.lr_schedule(1)  # raises on an invalid schedule before any data is loaded
 
     def schedule_kwargs(self) -> dict:
@@ -104,6 +107,7 @@ def train(cfg: TrainConfig) -> dict:
     np.random.seed(cfg.seed)
 
     device = select_device(cfg.device)
+    amp_dtype = resolve_amp_dtype(cfg.precision, device)
 
     # --- Data ---------------------------------------------------------------
     data = load_dataset(cfg.dataset)
@@ -176,6 +180,9 @@ def train(cfg: TrainConfig) -> dict:
     print()
     print("Model")
     print(f"  Options:     {cfg.model_kwargs or 'defaults'}")
+    ignored = getattr(model, "ignored_inputs", None)
+    if ignored:
+        print(f"  Ignored:     {', '.join(ignored)}")
     print(f"  Parameters:  {sum(p.numel() for p in model.parameters()):,}")
     print()
     print("Training")
@@ -189,6 +196,8 @@ def train(cfg: TrainConfig) -> dict:
         print(f"  Note:        --patience ({cfg.patience}) <= --plateau-patience ({cfg.plateau_patience}): "
               "training stops before the rate is ever reduced.")
     print(f"  Seed:        {cfg.seed}")
+    prec_label = f"{cfg.precision} ({str(amp_dtype).replace('torch.', '')})" if amp_dtype is not None else "fp32"
+    print(f"  Precision:   {prec_label}")
     print(f"  Options:     {cfg.fit_kwargs or 'defaults'}")
     print()
 
@@ -231,7 +240,8 @@ def train(cfg: TrainConfig) -> dict:
             train_loader, val_loader,
             epochs=cfg.epochs, lr=cfg.lr, patience=cfg.patience,
             device=device, y_std=y_std_tensor,
-            on_epoch=log_epoch, on_best=save_checkpoint, **cfg.schedule_kwargs(), **cfg.fit_kwargs,
+            on_epoch=log_epoch, on_best=save_checkpoint, precision=cfg.precision,
+            **cfg.schedule_kwargs(), **cfg.fit_kwargs,
         )
 
     # --- Final test evaluation with the best checkpoint ---------------------
@@ -239,7 +249,7 @@ def train(cfg: TrainConfig) -> dict:
     model.load_state_dict(checkpoint["model_state_dict"])
     model.to(device)
 
-    test_mse, test_mae, test_rmse = model.evaluate(test_loader, device, y_std_tensor)
+    test_mse, test_mae, test_rmse = model.evaluate(test_loader, device, y_std_tensor, precision=cfg.precision)
 
     print(f"Best epoch: {best_epoch}")
     print(f"Test MAE: {test_mae:.4f}")
@@ -247,7 +257,7 @@ def train(cfg: TrainConfig) -> dict:
     print(f"Test normalized MSE: {test_mse:.5f}")
     result = {}
     if extra_loader is not None:
-        ind_mse, ind_mae, ind_rmse = model.evaluate(extra_loader, device, y_std_tensor)
+        ind_mse, ind_mae, ind_rmse = model.evaluate(extra_loader, device, y_std_tensor, precision=cfg.precision)
         print(f"Independent test MAE: {ind_mae:.4f}")
         print(f"Independent test RMSE: {ind_rmse:.4f}")
         result = {"independent_mse": ind_mse, "independent_mae": ind_mae, "independent_rmse": ind_rmse}

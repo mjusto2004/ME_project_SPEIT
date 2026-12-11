@@ -22,7 +22,7 @@ def build_parser(model: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    gen = sub.add_parser("generate", help="run simulations and save them to a CSV dataset")
+    gen = sub.add_parser("generate", help="run simulations and save them to a dataset file")
     gen.add_argument("-n", "--n-samples", type=int, default=90)
     gen.add_argument("--output-dir", type=Path, default=DEFAULT_DATA_DIR)
     gen.add_argument("--seed", type=int, default=None)
@@ -62,7 +62,7 @@ def build_parser(model: str | None = None) -> argparse.ArgumentParser:
     )
 
     tr = sub.add_parser("train", help="train a model on a dataset")
-    tr.add_argument("--dataset", required=True, help="CSV path or name of a CSV in --data-dir")
+    tr.add_argument("--dataset", required=True, help="dataset path or name in --data-dir")
     tr.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     tr.add_argument("--model", default="mlp", help="registered model name (see 'list models')")
     tr.add_argument("--epochs", type=int, default=300)
@@ -83,6 +83,13 @@ def build_parser(model: str | None = None) -> argparse.ArgumentParser:
                     help="plateau: factor applied to the rate (default: %(default)s)")
     tr.add_argument("--seed", type=int, default=42)
     tr.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
+    tr.add_argument(
+        "--precision",
+        choices=["fp32", "bf16", "fp16", "auto"],
+        default="fp32",
+        help="numeric precision during training: fp32 (default), bf16, fp16 (CUDA only), "
+        "or auto (bf16/fp16 on CUDA, fp32 on CPU)",
+    )
     tr.add_argument("--output-dir", type=Path, default=None)
     tr.add_argument("--test-dataset", default=None,
                     help="extra test set (CSV path or name in --data-dir), e.g. independent runs; "
@@ -94,6 +101,8 @@ def build_parser(model: str | None = None) -> argparse.ArgumentParser:
     show.add_argument("--dataset", default="data_test", help="CSV path or name in --data-dir")
     show.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     show.add_argument("--ids", type=int, nargs="+", default=[0, 1])
+    show.add_argument("--half", action="store_true",
+                      help="graph datasets: cut the part at y = 0.5 (see inside)")
 
     plot = sub.add_parser("plot", help="plot a finished training run (curves, predictions)")
     plot.add_argument("--run", type=Path, default=None, help="run folder (default: the latest in runs/)")
@@ -241,6 +250,7 @@ def main(argv: list[str] | None = None) -> None:
                 plateau_factor=args.plateau_factor,
                 seed=args.seed,
                 device=args.device,
+                precision=args.precision,
                 output_dir=args.output_dir,
                 test_dataset=args.test_dataset,
             )
@@ -275,8 +285,8 @@ def main(argv: list[str] | None = None) -> None:
         from .visualization import plot_fields
 
         try:
-            plot_fields(resolve_dataset(args.dataset, args.data_dir), ids=args.ids)
-        except NotImplementedError as exc:
+            plot_fields(resolve_dataset(args.dataset, args.data_dir), ids=args.ids, half=args.half)
+        except (FileNotFoundError, ValueError, NotImplementedError) as exc:
             parser.exit(2, f"error: {exc}\n")
 
     elif args.command == "plot":

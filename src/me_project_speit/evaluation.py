@@ -34,6 +34,7 @@ class SimulationResult:
     true: np.ndarray  # (n_nodes,)
     pred: np.ndarray  # (n_nodes,)
     coords: np.ndarray | None = None  # (n_nodes, 3) when known
+    edges: np.ndarray | None = None  # (2, n_edges) node connections (graph datasets), for the 3D mesh
 
     @property
     def error(self) -> np.ndarray:
@@ -259,11 +260,13 @@ def _predict_simulation(data, predictor, s: int) -> SimulationResult:
         pred = predictor.predict(x)[:, 0]
 
     params = {k: float(x[0, i]) for i, k in enumerate(names) if k not in NODE_INPUTS}
+    if kind != "graph":
+        edges = None
     if all(c in names for c in COORD_NAMES):
         coords = x[:, [names.index(c) for c in COORD_NAMES]]
     else:
         coords = _mesh_coordinates(data.spec, len(true))
-    return SimulationResult(s, params, true.astype(float), pred.astype(float), coords)
+    return SimulationResult(s, params, true.astype(float), pred.astype(float), coords, edges)
 
 
 def _mesh_coordinates(spec, n_nodes: int) -> np.ndarray | None:
@@ -350,6 +353,7 @@ def plot_evaluation(
         ranked = sorted(ev.results, key=lambda r: r.mae, reverse=True)
         window = PredictionViewer(
             ranked, index=ranked.index(chosen), half=half, off_screen=save is not None,
+            show_edges=False,
             label=lambda i, r: f"simulation {r.sim} (MAE rank {i + 1})",
             title=f"{ev.checkpoint.parent.name} on {ev.dataset.stem}",
         )
@@ -387,11 +391,12 @@ def draw_evaluation(
         shown = xyz[:, 1] <= 0.5 if half else np.ones(len(xyz), bool)
         lo = min(chosen.true.min(), chosen.pred.min())  # shared scale: a biased prediction shows
         hi = max(chosen.true.max(), chosen.pred.max())
-        error = np.abs(chosen.error)
+        error = chosen.error
+        err_lim = max(float(np.abs(error).max()), 1e-9)
         panels = [
             ("true temperature (°C)", chosen.true, "inferno", lo, hi),
             ("predicted temperature (°C)", chosen.pred, "inferno", lo, hi),
-            ("absolute error (°C)", error, "viridis", 0, max(error.max(), 1e-9)),
+            ("error: pred - true (°C)", error, "RdBu_r", -err_lim, err_lim),
         ]
         for i, (title, values, cmap, vmin, vmax) in enumerate(panels):
             ax = fig.add_subplot(2, 3, i + 1, projection="3d")

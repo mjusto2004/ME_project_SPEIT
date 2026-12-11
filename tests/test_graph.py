@@ -51,6 +51,17 @@ def test_edges_from_two_tetrahedra():
     assert (0, 4) not in directed  # nodes 0 and 4 share no element
 
 
+def test_boundary_flag_values():
+    from me_project_speit.simulations.sponge import boundary_flag
+
+    # Nodes 0, 1 are heated boundary; 2, 3 are unheated exterior boundary; 4, 5 are interior.
+    boundary = np.array([0, 1, 2, 3])
+    heated = np.array([True, True, False, False, False, False])
+    flag = boundary_flag(6, boundary, heated)
+    assert flag.dtype == np.int8
+    np.testing.assert_array_equal(flag, [1, 1, -1, -1, 0, 0])
+
+
 def test_save_load_roundtrip(tmp_path):
     ds = make_graph_dataset()
     path = ds.save(tmp_path / "toy.csv")
@@ -60,6 +71,70 @@ def test_save_load_roundtrip(tmp_path):
     np.testing.assert_allclose(loaded.X, ds.X, rtol=1e-5)
     np.testing.assert_array_equal(loaded.edge_src, ds.edge_src)
     assert loaded.spec.rows_per_sample is None
+
+
+def test_npz_save_load_roundtrip_deduplicates_sim_params(tmp_path):
+    from me_project_speit.datasets import list_datasets, resolve_dataset
+
+    ds = make_graph_dataset()
+    path = ds.save(tmp_path / "toy.npz")
+    assert path == tmp_path / "toy.npz"
+    assert (tmp_path / "toy.json").exists()
+    assert not (tmp_path / "toy_edges.npz").exists()
+    assert not (tmp_path / "toy.csv").exists()
+
+    # Global simulation parameters are stored once per simulation, not per node.
+    with np.load(path) as f:
+        assert f["sim_params"].shape == (len(SIZES), 1)
+        assert f["node_inputs"].shape == (sum(SIZES), 4)
+        assert f["node_counts"].tolist() == SIZES
+
+    loaded = load_dataset(path)
+    assert isinstance(loaded, GraphDataset) and len(loaded) == len(SIZES)
+    np.testing.assert_array_equal(loaded.X, ds.X)
+    np.testing.assert_array_equal(loaded.Y, ds.Y)
+    np.testing.assert_array_equal(loaded.sim, ds.sim)
+    np.testing.assert_array_equal(loaded.edge_sim, ds.edge_sim)
+    np.testing.assert_array_equal(loaded.edge_src, ds.edge_src)
+    np.testing.assert_array_equal(loaded.edge_dst, ds.edge_dst)
+
+    # Discovery and resolution handle .npz and ignore legacy *_edges.npz side-files.
+    assert resolve_dataset("toy", tmp_path) == path
+    ds.save(tmp_path / "legacy.csv")
+    listed = {p.name for p, spec, err in list_datasets(tmp_path) if err is None}
+    assert listed == {"toy.npz", "legacy.csv"}
+
+
+def test_train_and_evaluate_on_npz_graph(tmp_path):
+    from me_project_speit.evaluation import evaluate
+
+    path = make_graph_dataset().save(tmp_path / "toy.npz")
+    result = train(TrainConfig(dataset=path, model="gnn", model_kwargs={"hidden": 8, "layers": 1},
+                               epochs=2, batch_size=4, device="cpu", output_dir=tmp_path / "run"))
+    assert np.isfinite(result["test_mae"])
+    ev = evaluate(tmp_path / "run")
+    assert len(ev.results) >= 1 and np.isfinite(ev.metrics()["sim_MAE"])
+
+
+@pytest.mark.parametrize("model_name,kwargs", [
+    ("gnn", {"hidden": 8, "layers": 2}),
+    ("gno", {"hidden": 8, "layers": 2, "radius": 0.4, "max_neighbours": 4}),
+])
+def test_mixed_precision_bf16_training(tmp_path, model_name, kwargs):
+    path = make_graph_dataset().save(tmp_path / "toy.npz")
+    result = train(TrainConfig(
+        dataset=path, model=model_name, model_kwargs=kwargs,
+        epochs=2, batch_size=4, device="cpu", precision="bf16",
+        output_dir=tmp_path / f"run_{model_name}",
+    ))
+    assert np.isfinite(result["test_mae"])
+    if model_name == "gnn":
+        with pytest.raises(ValueError, match="fp16 mixed precision requires CUDA"):
+            train(TrainConfig(
+                dataset=path, model="gnn", model_kwargs=kwargs,
+                epochs=1, batch_size=4, device="cpu", precision="fp16",
+                output_dir=tmp_path / "run_fp16",
+            ))
 
 
 def test_missing_edges_file_is_reported(tmp_path):
@@ -107,11 +182,11 @@ def test_gnn_shapes_and_edge_dependence():
 
 def test_kinds_and_models_are_matched():
     graph = make_spec()
-    assert compatible_models(graph) == ["gnn", "gno"]
+    assert compatible_models(graph) == ["gnn", "gno", "transolver"]
     assert "gnn" not in compatible_models(DatasetSpec("f", ["a"], 50))
     with pytest.raises(IncompatibleError, match="GraphDataset"):
         build_model("gnn", DatasetSpec("f", ["a"], 50))
-    with pytest.raises(IncompatibleError, match=r"Compatible models: \['gnn', 'gno'\]"):
+    with pytest.raises(IncompatibleError, match=r"Compatible models: \['gnn', 'gno', 'transolver'\]"):
         build_model("mlp", graph)
     with pytest.raises(IncompatibleError):
         build_model("coord_mlp", graph)
@@ -120,7 +195,44 @@ def test_kinds_and_models_are_matched():
 def test_field_kind_rejects_sponge_parameters():
     with pytest.raises(ValueError, match="Unknown input parameter"):
         FieldDataset.build_spec(("T0", "r"))
-    assert "r" in GraphDataset.build_spec(("T0", "r")).input_names
+    assert GraphDataset.build_spec().input_names == ["T0", "Phi0", "h", "x", "y", "z", "heated"]
+    for mesh_param in ("r", "res"):
+        with pytest.raises(ValueError, match="Unknown input parameter"):
+            GraphDataset.build_spec(("T0", mesh_param))
+
+
+def test_gnn_excludes_r_and_res_by_default():
+    names = ["P0", "r", "res", "x", "y", "z", "heated"]
+    spec = DatasetSpec(
+        name="legacy", input_names=names, n_outputs=1,
+        mesh_id="variable", kind="graph", rows_per_sample=None,
+    )
+    model = build_model("gnn", spec, hidden=8, layers=2).eval()
+    assert model.ignored_inputs == ["r", "res"]
+    x = torch.randn(10, len(names))
+    edges = torch.tensor([[0, 1, 2, 3], [1, 2, 3, 4]])
+    out = model(x, edges)
+    changed = x.clone()
+    changed[:, names.index("r")] += 10.0
+    changed[:, names.index("res")] += 50.0
+    assert torch.equal(out, model(changed, edges))
+
+    full = build_model("gnn", spec, hidden=8, layers=2, exclude_inputs=[]).eval()
+    assert full.ignored_inputs == []
+    assert not torch.equal(full(x, edges), full(changed, edges))
+
+
+def test_gnn_cli_exclude_inputs(tmp_path):
+    from me_project_speit.cli import main
+
+    path = make_graph_dataset().save(tmp_path / "toy.csv")
+    main([
+        "train", "--dataset", str(path), "--model", "gnn", "--hidden", "8", "--layers", "1",
+        "--exclude-inputs", "heated", "--epochs", "1", "--device", "cpu",
+        "--output-dir", str(tmp_path / "run"),
+    ])
+    predictor = Predictor(tmp_path / "run" / "best_model.pt")
+    assert predictor.model.ignored_inputs == ["heated"]
 
 
 def test_train_and_predict_on_graphs(tmp_path):

@@ -1,52 +1,54 @@
 #import "../common.typ": *
 
-= Conclusion and next steps <sec-conclusion>
+= Conclusion and perspectives <sec-conclusion>
 
-== What we learned
+== Summary of the results
 
 #figure(
   table(columns: 5, align: (left, left, right, left, left),
-    [Problem], [Model], [MAE (°C)], [Strength], [Main limit],
+    [Problem], [Model], [MAE (°C)], [Strength], [Main limitation],
     [cube], [mean field], fmt(get("mean", 720).sim_MAE, d: 1), [–], [–],
-    [cube], [MLP (cosine lr), 720 sims], fmt(get("mlp_cos", 720).sim_MAE), [simple, generic], [data hungry, fixed mesh],
-    [cube], [coordinate MLP, 360 sims], [0.093], [shares weights over nodes], [no notion of geometry],
-    [cube], [POD + ridge, 720 sims], fmt(get("pod_ridge", 720).sim_MAE), [tiny, fast], [capped by its features],
-    [cube], [*POD + GP*, 720 sims], [*#fmt(get("pod_gp", 720).sim_MAE)*], [600× better, CPU, seconds], [needs ≥ 90 sims, fixed mesh],
+    [cube], [MLP (cosine lr), 720 sims], fmt(get("mlp_cos", 720).sim_MAE), [simple, generic], [data-intensive, fixed mesh],
+    [cube], [coordinate MLP, 360 sims], [0.093], [weights shared by all nodes], [no geometric information],
+    [cube], [POD + ridge, 720 sims], fmt(get("pod_ridge", 720).sim_MAE), [small, fast], [limited by its features],
+    [cube], [*POD + GP*, 720 sims], [*#fmt(get("pod_gp", 720).sim_MAE)*], [600× more accurate, CPU, seconds], [needs ≥ 90 sims, fixed mesh],
     [sponge], [mean temperature], sm("mean", "split"), [–], [–],
-    [sponge], [GNN, 4 rounds], sm("gnn", "split"), [any mesh size], [fails on finer meshes],
-    [sponge], [GNN, 8 rounds], [*#sm("gnn8", "split")*], [best on training meshes], [worst on finer meshes],
-    [sponge], [*GNO*], sm("gno", "split"), [stable across meshes (#sm("gno", "25") °C at `res` 25)], [slight cold bias, cost],
+    [sponge], [GNN, 4 rounds], sm("gnn", "split"), [lowest error at `res` 25 (#sm("gnn", "25") °C)], [highest error on training-like meshes],
+    [sponge], [*GNN, 8 rounds*], [*#sm("gnn8", "split")*], [best on training-like meshes], [#sm("gnn8", "25") °C at `res` 25],
+    [sponge], [GNO], sm("gno", "split"), [lowest error at `res` 12], [no consistent gain, cost],
   ),
   caption: [Summary. Cube: 100 independent simulations; sponges: 150-simulation test split.],
 ) <tab-summary>
 
-The path of the project, in a few sentences:
+The main findings of the project are the following.
 
-+ *A neural network can learn a 3D temperature field*, but a plain MLP needs hundreds of simulations
-  and gets the overall level wrong more than the shape.
-+ *Looking at the structure of the data paid off more than tuning the network.* The fields of the cube
-  live in a 3- to 5-dimensional space (POD). Once we used this, a classical Gaussian process beat every
-  neural network by three orders of magnitude, on a CPU, with 90 simulations. When the problem allows
-  it, this is the method to use.
-+ *Varying the geometry changes everything.* No fixed-size model applies; graph models do, and reach
-  about 3 °C (5 % of the range).
-+ *Being right on the test set is not enough.* Our best model on training-like meshes (GNN-8) is the
-  worst one on finer meshes. Only the GNO, built around physical distances rather than mesh links,
-  keeps working when the mesh changes. Testing outside the training conditions (finer meshes, new
-  values of $h$) was the most informative experiment of the project.
-+ *Check the data.* The coarse-mesh reference moves by up to 18 °C at hot spots when the mesh is
-  refined, and rare samples contain impossible temperatures. These facts set the floor of every score
-  above.
++ *A neural network can learn a three-dimensional temperature field*, but a standard MLP requires
+  hundreds of simulations, and its error is dominated by the temperature level rather than by the
+  spatial pattern.
++ *Exploiting the structure of the data was more effective than tuning the network.* The cube fields
+  lie in a 3- to 5-dimensional subspace (POD). Using this property, Gaussian process regression
+  outperformed every neural network by three orders of magnitude, on a CPU and with 90
+  simulations. When the problem permits it, this is the recommended method.
++ *Variable geometry changes the problem fundamentally.* Fixed-size models no longer apply; graph
+  models do, and reach about 4 °C (6 % of the temperature range).
++ *The choice of inputs matters for mesh transfer.* GNNs that also received the generation
+  parameters $r$ and `res` failed on finer meshes. Without them, they are about as accurate there as
+  the GNO, which is based on physical distances. All graph models still lose accuracy on much finer
+  meshes. Evaluation outside the training conditions (finer meshes, new values of $h$) was the most
+  informative experiment of the project.
++ *The data must be verified.* The coarse-mesh reference changes by up to 18 °C at hot spots under
+  mesh refinement, and a few samples contain physically impossible temperatures. These effects set
+  a lower bound on all the errors reported above.
 
-== Next steps
+== Perspectives
 
-- *Better data for the sponges*: finer meshes (or a mesh-convergence check), an implicit convection term
-  to remove the artefacts, and automatic rejection of samples that break physical bounds.
-- *Volume-weighted averages in the GNO*, to remove the cold bias on fine meshes; train on mixed
-  resolutions.
-- *Mesh-independent POD*: interpolate sponge fields on a common grid, then reuse the POD + GP idea,
-  which was so strong on the cube.
-- *More data and regularisation for the graph models* (all of them overfit 700 sponges), and physics
-  in the loss (energy balance).
-- *Time*: predict the whole history $T(bold(x), t)$, not only the final field.
-
+- *Improved sponge data*: finer meshes (or a mesh-convergence study), an implicit convection term to
+  remove the artefacts, and automatic rejection of samples that violate physical bounds.
+- *Better mesh transfer*: volume-weighted averages in the GNO, to test whether they reduce its bias
+  on fine meshes, and training on mixed resolutions.
+- *Mesh-independent POD*: interpolation of the sponge fields onto a common grid, so that the POD + GP
+  approach, which was highly effective on the cube, can be reused.
+- *More data and regularisation for the graph models* (all of them overfit the 700 training
+  sponges), and physical constraints in the loss function (energy balance).
+- *Time dependence*: prediction of the full history $T(bold(x), t)$ rather than the final field
+  only.

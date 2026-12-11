@@ -34,7 +34,7 @@ def test_browse_and_cut():
     w._toggle_cut()                                # c: cut at y = 0.5
     shown = w.actors[2].mapper.GetInput().n_points
     assert shown == int((results[0].coords[:, 1] <= 0.5).sum())
-    assert w.actors[2].mapper.scalar_range == pytest.approx((0, 0.1))  # error scale of this simulation
+    assert w.actors[2].mapper.scalar_range == pytest.approx((-0.1, 0.1))  # symmetric error scale of this simulation
     w.plotter.close()
 
 
@@ -63,3 +63,23 @@ def test_viewer_choice(tmp_path):
     # without coordinates, auto falls back to matplotlib
     ev = evaluation(tmp_path, without)
     assert [p.name for p in plot_evaluation(ev, save=tmp_path / "c")] == ["c_inference.png"]
+
+
+def test_solid_mesh_and_cut():
+    from scipy.spatial import Delaunay
+
+    from me_project_speit.datasets.graph import edges_from_connectivity
+
+    corners = np.array([[i, j, k] for i in (0, 1) for j in (0, 1) for k in (0, 1)], float)
+    xyz = np.vstack([corners, np.random.default_rng(0).uniform(size=(60, 3))])
+    edges = np.stack(edges_from_connectivity(Delaunay(xyz).simplices))
+    true = xyz.sum(1)
+    w = PredictionViewer([SimulationResult(0, {}, true, true + 0.1, xyz, edges)], off_screen=True)
+    surface = w.actors[0].mapper.GetInput()
+    assert surface.GetNumberOfPolys() > 0 and w.actors[0].prop.show_edges
+    assert not w.actors[2].prop.show_edges
+    assert surface.GetBounds()[3] == pytest.approx(1.0)
+    w._toggle_cut()  # keeps the side y <= 0.5, as a solid
+    surface = w.actors[0].mapper.GetInput()
+    assert surface.GetNumberOfPolys() > 0 and surface.GetBounds()[3] == pytest.approx(0.5)
+    w.plotter.close()

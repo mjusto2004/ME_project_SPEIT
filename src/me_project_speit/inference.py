@@ -23,8 +23,27 @@ class Predictor:
     def __init__(self, checkpoint: str | Path):
         ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
         self.spec = DatasetSpec.from_dict(ckpt["spec"])
-        self.model = build_model(ckpt["model_name"], self.spec, **ckpt["model_kwargs"])
-        self.model.load_state_dict(ckpt["model_state_dict"])
+        model_kwargs = dict(ckpt["model_kwargs"])
+        state = ckpt["model_state_dict"]
+        # Backward compatibility with checkpoints saved under older defaults.
+        if ckpt["model_name"] == "gno" and "hidden" not in model_kwargs and "encoder.0.weight" in state:
+            model_kwargs["hidden"] = int(state["encoder.0.weight"].shape[0])
+        if ckpt["model_name"] == "gno" and "layers" not in model_kwargs:
+            model_kwargs["layers"] = len({k.split(".")[1] for k in state if k.startswith("message.")})
+        if "exclude_inputs" not in model_kwargs:
+            if "keep" in state:
+                kept = set(state["keep"].tolist())
+                model_kwargs["exclude_inputs"] = [
+                    n for i, n in enumerate(self.spec.input_names) if i not in kept
+                ]
+            elif (
+                ckpt["model_name"] == "gnn"
+                and "encoder.0.weight" in state
+                and state["encoder.0.weight"].shape[1] == self.spec.n_inputs
+            ):
+                model_kwargs["exclude_inputs"] = ()
+        self.model = build_model(ckpt["model_name"], self.spec, **model_kwargs)
+        self.model.load_state_dict(state)
         self.model.eval()
         self._x_mean, self._x_std = ckpt["x_mean"], ckpt["x_std"]
         self._y_mean, self._y_std = ckpt["y_mean"], ckpt["y_std"]

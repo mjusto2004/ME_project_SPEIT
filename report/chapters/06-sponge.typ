@@ -2,81 +2,99 @@
 
 = Models for random sponges <sec-sponge>
 
-#idea(title: "Why new models")[None of the cube models can be used on sponges. The MLP and POD need a
-fixed list of nodes. The coordinate MLP could predict at any point, but it only sees $(x, y, z)$: it
-cannot know that a hole between the point and the heated face blocks the heat. A model for sponges
-must look at the *neighbourhood* of each node and pass information through the part, the way heat
-does. Graphs, and neural networks on graphs, do exactly that.]
+#idea(title: "Motivation")[None of the cube models applies to sponges. The MLP and POD require a
+fixed set of nodes. The coordinate MLP can predict at any point, but its only geometric input is
+$(x, y, z)$: it cannot account for a cavity that lies between the point and the heated face and
+blocks the heat flow. A model for sponges must use the _neighbourhood_ of each node and propagate
+information through the part, as conduction does. Graph neural networks have exactly this
+structure.]
 
 == Baseline
 
-Predicting the mean training temperature (#calc.round(sstats.T_mean, digits: 1) °C) everywhere gives
-an MAE of #sm("mean", "split") °C on the 150 test sponges. Sponges vary much more than the cube: the
-hottest node ranges from 53 to 270 °C (@fig-sponge-stats).
+Predicting the mean training temperature (#calc.round(sstats.T_mean, digits: 1) °C) at every node
+gives an MAE of #sm("mean", "split") °C on the 150 test sponges. The sponges vary much more than the
+cube: the maximum nodal temperature ranges from 53 to 270 °C (@fig-sponge-stats).
 
 == Graph neural network (GNN)
 
-#idea(title: "Why")[Heat flows from node to neighbouring node. A _message-passing_ network copies this:
-each node holds a vector of numbers (its _state_); at every round it receives a message from each
-neighbour and updates its state. After $L$ rounds, a node has information from every node up to $L$
-links away. The same small networks are used at every node, so one model works on any mesh.]
+#idea(title: "Motivation")[Conduction transfers heat between neighbouring nodes. A _message-passing_
+network @pfaff2021meshgraphnets follows the same principle: each node holds a
+vector (its _state_); at each round, it receives a message from each neighbour and updates its
+state. After $L$ rounds, a node has received information from all nodes up to $L$ edges away. The
+same small networks are applied at every node, so a single model applies to any mesh.]
 
-*How it works* (`models/gnn.py`, plain PyTorch).
-+ An MLP _encodes_ the 9 inputs of each node into a state of 64 numbers.
-+ $L$ times: for every link $j -> i$, an MLP computes a message from the states of $i$ and $j$; node
-  $i$ averages its messages, and another MLP updates its state ($h_i <- h_i + "update"(h_i, "mean message")$).
-+ A linear layer reads the temperature from the final state.
+*Method* (`models/gnn.py`, implemented in PyTorch).
++ An MLP _encodes_ the 7 inputs of each node, $(T_0, Phi_0, h, x, y, z, "heated")$, into a state of
+  dimension 64.
++ This is repeated $L$ times: for each edge $j -> i$, an MLP computes a message from the states of
+  $i$ and $j$; node $i$ averages its incoming messages, and a second MLP updates its state
+  ($h_i <- h_i + "update"(h_i, "mean message")$).
++ A linear layer maps the final state to the temperature.
 
-We trained two versions, with $L = 4$ rounds (142 k parameters) and $L = 8$ rounds (274 k), with
-batches of 4 sponges and Adam with a cosine schedule over 100 epochs (about 15 and 25 minutes on the GPU).
+Two versions were trained, with $L = 4$ rounds (142 k parameters) and $L = 8$ rounds (274 k), using
+batches of 4 sponges and Adam with a cosine schedule over 100 epochs (less than 10 minutes each on
+the GPU).
 
-*Results.* On the 150 test sponges (resolutions 5–10, like training), the 4-round GNN reaches
-*#sm("gnn", "split") °C* (CI #ci("gnn", "split")), i.e. #nm("gnn", "split") of the temperature range of
-each sponge, 4.5 times better than the baseline. With 8 rounds it improves to
-*#sm("gnn8", "split") °C* (CI #ci("gnn8", "split"), #nm("gnn8", "split")), the best of all our sponge
-models on meshes like the training ones. More rounds mean that each node sees further (8 links
-instead of 4), and in a sponge the heat can come from far away along a winding path.
+*Results.* On the 150 test sponges (resolutions 5–10, as in training), the 4-round GNN reaches
+*#sm("gnn", "split") °C* (CI #ci("gnn", "split")), i.e. #nm("gnn", "split") of the temperature
+range of each sponge, 3.7 times lower than the baseline. With 8 rounds, the error decreases to
+*#sm("gnn8", "split") °C* (CI #ci("gnn8", "split"), #nm("gnn8", "split")), the lowest of all sponge
+models on meshes similar to the training meshes. Additional rounds extend the receptive field of
+each node (8 edges instead of 4), which matters in a sponge, where heat can travel along long,
+indirect paths around the cavities.
 
 == Graph neural operator (GNO)
 
-#idea(title: "Why")[A GNN counts in _links_, not in metres. With `res` = 5 a link is about 20 cm long,
-with `res` = 25 about 4 cm. Four rounds therefore "see" 80 cm on a coarse mesh but only 16 cm on a fine
-one, and an average over the neighbours changes meaning when a node has 40 neighbours instead of 10. We
-expected the GNN to fail on finer meshes, and finer meshes are exactly what a user would give it to get
-more detail. A _neural operator_ is designed to be independent of the mesh: it works with physical
+#idea(title: "Motivation")[The receptive field of a GNN is defined in _edges_, not in metres. With
+`res` = 5 an edge is about 20 cm long; with `res` = 25 it is about 4 cm. Four rounds therefore
+cover 80 cm on a coarse mesh but only 16 cm on a fine one, and the mean over the neighbours
+changes meaning when a node has 40 neighbours instead of 10. The GNN was therefore expected to fail
+on finer meshes, which are precisely the meshes a user would provide to obtain more detail. A
+_neural operator_ is designed to be independent of the discretisation: it operates on physical
 distances.]
 
-*How it works* (`models/gno.py`, after Li et al. 2020, "Neural Operator: Graph Kernel Network").
-- The neighbours of a node are the nodes within a ball of radius 0.15 m, whatever the mesh. Six
-  rounds therefore reach 0.9 m at any resolution.
-- A message depends on the states of both nodes and on their _relative position_
-  $(Delta x, Delta y, Delta z) \/ 0.15$ and distance. Averaging the messages estimates an integral
-  over the ball, and an integral does not depend on how finely the ball is sampled.
-- On a fine mesh a ball holds hundreds of nodes; at most 24 are drawn at random (a new draw at every
-  training step, which also acts as a regulariser).
-- At every round, the mean state of the whole sponge is given back to every node, so every node knows
-  about the whole part (think of the global heat balance).
-- The input `res` is ignored: the answer must not depend on the mesh.
+*Method* (`models/gno.py`, based on the graph kernel network of Li et al. @li2020gkn).
+- Each node is encoded from the same 7 inputs as in the GNNs.
+- The neighbours of a node are the nodes located within a ball of radius 0.15 m, whatever the mesh.
+  Twelve rounds therefore cover 1.8 m at any resolution, more than the size of the part.
+- A message depends on the states of both nodes, on their _relative position_
+  $(Delta x, Delta y, Delta z) \/ 0.15$ and on their distance. The mean of the messages is an
+  estimate of an integral over the ball, and this integral does not depend on how finely the ball
+  is sampled.
+- On a fine mesh, a ball contains hundreds of nodes; at most 24 of them are drawn at random (a new
+  draw at each training step, which also acts as a regulariser).
+- At each round, the mean state over the whole sponge is supplied to every node, so that each node
+  receives global information about the part (analogous to the global heat balance).
 
-It has 932 k parameters (states of 128 numbers, 6 rounds); 100 epochs take about 20 minutes on the
-GPU (12 s per epoch, 6.8 GB of GPU memory with batches of 4 sponges).
+Each message, update and global network is a two-layer MLP followed by layer normalisation. The model has 7.26 M parameters (states of dimension 256, 12 rounds). A first
+version with states of dimension 128 and 6 rounds (932 k parameters) required 6.8 GB of GPU memory
+with batches of 4 sponges, because the activations of every message are stored for
+backpropagation. Each round is therefore _gradient-checkpointed_: only the node
+states are stored, and the messages are recomputed during the backward pass. The memory then
+hardly depends on the number of rounds, which made the deeper model possible.
+
+The training settings of the GNO differ from those of the GNNs, to reduce the training time of
+this larger model: bfloat16 mixed precision and batches of 16 sponges (instead of fp32 and
+batches of 4), with the same optimiser, cosine schedule and 100 epochs. The peak GPU memory is
+2.8 GB and one epoch takes about 30 s. Scaling the learning rate with the batch size was tested:
+over 15 epochs, rates of $10^(-3)$, $2 dot 10^(-3)$ and $4 dot 10^(-3)$ gave similar validation
+errors, the lowest for $10^(-3)$, which was retained (the same rate as for the GNNs).
 
 *Results.* On the test split, the GNO reaches *#sm("gno", "split") °C* (CI #ci("gno", "split")),
-#nm("gno", "split") of the range: between the two GNNs, and the confidence intervals overlap. An
-earlier GNO run of the project, on an older sponge dataset, gave the same level (3.3 °C), so this
-number is stable. On meshes like the training ones, the GNO buys nothing. Its value appears in the
-next test.
+#nm("gno", "split") of the range. This lies between the two GNNs, and the confidence intervals
+overlap. On meshes similar to the training meshes, the GNO therefore provides no clear
+improvement.
 
 #figure(img("sponge_training_curves.png", w: 82%),
-  caption: [Training (solid) and validation (dashed) losses of the graph models. All three overfit:
-  the training loss keeps falling while the validation loss stalls after 40–80 epochs.],
+  caption: [Training (solid) and validation (dashed) losses of the graph models. All three models
+  overfit, the GNO the most: the training loss keeps decreasing faster than the validation loss.],
 ) <fig-sponge-train>
 
-== Changing the mesh resolution
+== Effect of the mesh resolution
 
-This is the experiment the GNO was built for. All models were trained on `res` 5–10 only, then
-tested on new sponges meshed at `res` 7 (inside the training range), 12 (a bit finer), 18 and 25
-(2.5 times finer than anything seen, about 14 000 nodes per sponge).
+This is the experiment for which the GNO was designed. All models were trained on `res` 5–10 only,
+then evaluated on new sponges meshed at `res` 7 (within the training range), 12 (slightly finer),
+18 and 25 (2.5 times finer than any training mesh, about 14 000 nodes per sponge).
 
 #figure(
   grid(columns: (1.45fr, 1fr), gutter: 8pt, align: horizon,
@@ -85,70 +103,84 @@ tested on new sponges meshed at `res` 7 (inside the training range), 12 (a bit f
       set text(9pt)
       table(columns: 5, align: (left, right, right, right, right),
         [`res`], [mean], [GNN-4], [GNN-8], [GNO],
-        ..("7", "12", "18", "25").map(k => (k, sm("mean", k), sm("gnn", k), sm("gnn8", k), [*#sm("gno", k)*])).flatten())
+        ..("7", "12", "18", "25").map(k => (k, sm("mean", k), sm("gnn", k), sm("gnn8", k), sm("gno", k))).flatten())
     }),
-  caption: [MAE per simulation (°C) against the mesh resolution of the test sponges. Grey band:
-  resolutions seen in training. Bars: 95 % confidence intervals.],
+  caption: [MAE per simulation (°C) as a function of the mesh resolution of the test sponges. Grey
+  band: resolutions present in training. Error bars: 95 % confidence intervals.],
 ) <fig-sponge-resolution>
 
-The result is clear (@fig-sponge-resolution):
+@fig-sponge-resolution leads to the following observations.
 
-- *Both GNNs break down on fine meshes*, and in opposite directions. At `res` 25 the 4-round GNN is
-  on average #fmt(calc.abs(S("gnn", "25").bias), d: 1) °C too cold, and the 8-round GNN
-  #fmt(S("gnn8", "25").bias, d: 1) °C too hot. Both are _worse than predicting a constant_. The
-  better GNN on coarse meshes (8 rounds) is the worse one on fine meshes: it relies even more on
-  "how many links", which is exactly what changes.
-- *The GNO degrades gently*: from #sm("gno", "7") °C to #sm("gno", "25") °C at `res` 25, i.e. 4 times
-  better than the 4-round GNN and 14 times better than the 8-round GNN there. Its error stays near 8 %
-  of the temperature range.
+- *All three models lose accuracy on much finer meshes.* From `res` 7 to `res` 25, the error rises
+  from #sm("gnn", "7") to #sm("gnn", "25") °C for the 4-round GNN, from #sm("gnn8", "7") to
+  #sm("gnn8", "25") °C for the 8-round GNN and from #sm("gno", "7") to #sm("gno", "25") °C for the
+  GNO. All remain below the constant baseline (#sm("mean", "25") °C).
+- *The GNO has no consistent advantage.* It is the most accurate model at `res` 12, but not at
+  `res` 18 or 25, where the 4-round GNN has the lowest mean error. At `res` 25 the confidence
+  intervals of the GNO and of the 4-round GNN overlap, and only 12 sponges are available.
+- *All three underestimate the temperature at `res` 25*, by
+  #fmt(calc.abs(S("gnn", "25").bias), d: 1) °C (4-round GNN),
+  #fmt(calc.abs(S("gnn8", "25").bias), d: 1) °C (8-round GNN) and
+  #fmt(calc.abs(S("gno", "25").bias), d: 1) °C (GNO) on average.
 
-@fig-sponge-map25 shows one sponge at `res` 25. The GNN errors cover the whole part (a uniform shift);
-the GNO error is small almost everywhere, and concentrated next to the heated face, where the field
-changes fastest.
+The expected failure of the GNNs on fine meshes was therefore not observed once $r$ and `res` were
+removed from their inputs.
+
+#idea(title: "Effect of the generation parameters")[In a previous version of the experiment, the
+GNNs also received the cavity radius $r$ and the resolution `res`. At `res` 25, far outside the
+training values (5 to 10), their errors were then 19.1 °C (4 rounds) and 63.9 °C (8 rounds), the
+latter much worse than the constant baseline. Without these two inputs the errors are
+#sm("gnn", "25") °C and #sm("gnn8", "25") °C. The failure was thus caused mainly by the inputs, and
+not by message passing along mesh edges. The price is a higher error on training-like meshes: the
+test error was 3.71 °C and 2.73 °C with $r$ and `res`.]
+
+@fig-sponge-map25 shows one sponge at `res` 25. The three models make errors of similar structure:
+they overestimate the temperature on the heated face and underestimate it in the region behind.
 
 #figure(
   grid(columns: 4, gutter: 2pt,
     img("sponge_map_res25_true.png"), img("sponge_map_res25_err_gnn.png"), img("sponge_map_res25_err_gnn8.png"), img("sponge_map_res25_err_gno.png"),
-    align(center, text(8.5pt)[true T (°C)]), align(center, text(8.5pt)[GNN-4 error]),
-    align(center, text(8.5pt)[GNN-8 error (saturated)]), align(center, text(8.5pt)[GNO error])),
-  caption: [One test sponge at `res` 25 (11 197 nodes), the median case of the GNO. Left: true
-  temperature, 20 °C (black) to 55 °C (yellow). Errors: blue = too cold, red = too hot, colour scale
-  ±30 °C. MAE: GNN-4 15.2 °C, GNN-8 80.5 °C, GNO 3.1 °C.],
+    align(center, text(8.5pt)[reference T (°C)]), align(center, text(8.5pt)[GNN-4 error]),
+    align(center, text(8.5pt)[GNN-8 error]), align(center, text(8.5pt)[GNO error])),
+  caption: [One test sponge at `res` 25 (15 416 nodes), the median case of the GNO. Left: reference
+  temperature, from 28 °C (black) to 80 °C (yellow). Errors: blue = underestimation, red =
+  overestimation, colour scale ±29 °C. MAE: GNN-4 6.2 °C, GNN-8 9.4 °C, GNO 9.6 °C.],
 ) <fig-sponge-map25>
 
-#idea(title: "Why is the GNO not perfect at res 25?")[Two reasons, which we could separate.
-First, the "truth" itself changes with the mesh (@sec-sponge-data): the model learned the
-coarse-mesh answer. Second, the GNO is slightly _too cold_ on fine meshes (bias
-#fmt(S("gno", "25").bias, d: 1) °C at `res` 25). Our explanation: its global state is an average over
-_nodes_, not over _volume_. gmsh puts relatively more nodes inside a fine mesh than on its faces, so the
-share of nodes on the heated face falls from 10.3 % (training) to 5.6 % (`res` 25). The global average
-then "sees" less heating than there really is. Weighting each node by its volume would fix this; it is
-the next thing to try.]
+#idea(title: "Sources of the error at res 25")[The causes have not been isolated. The reference
+solution itself changes with the mesh (@sec-sponge-data), and the models have learned the
+coarse-mesh solution. For the GNO, a further possible cause is that its global state is an average
+over _nodes_ rather than over _volume_: the fraction of nodes on the heated face decreases from
+9.8 % (training) to 5.6 % (`res` 25). The GNNs have no such average and are also biased, so this
+cannot be the only cause.]
 
-== Where the errors are
+== Distribution of the errors
 
 #figure(img("sponge_where_gno.png"),
-  caption: [GNO errors on the 150 test sponges. Left: error against cooling $h$ and hole radius $r$.
-  Right: error against the temperature range of the sponge.],
+  caption: [GNO errors on the 150 test sponges. Left: error as a function of the convection
+  coefficient $h$ and the cavity radius $r$. Right: error as a function of the temperature range of
+  the sponge.],
 ) <fig-sponge-where>
 
-The same pattern as for the cube appears (@fig-sponge-where): the hardest sponges have *weak cooling and
-big holes*. The correlation of the error with $r$ is +0.55 and with $h$ −0.44. Big holes make thin
-walls and isolated regions that heat up a lot, and weak cooling keeps the part far from steady state.
-The error grows with the temperature range of the sponge (correlation +0.67), so the relative error
-stays about 5 %. The models struggle with the sharp, local hot spots, which are also where the
+The pattern observed for the cube appears again (@fig-sponge-where): the most difficult sponges
+combine *weak cooling and large cavities*. The correlation of the error with $r$ is +0.33 and with
+$h$ −0.40. Large cavities produce thin walls and poorly connected regions that reach high
+temperatures, and weak cooling keeps the part far from steady state. The error increases with the
+temperature range of the sponge (correlation +0.58), so that the relative error remains about 6 %.
+The models have difficulty with sharp, localised hot spots, which are also the regions where the
 coarse-mesh data is least accurate.
 
 #limit[
-- *Accuracy*: 3 °C (about 5 % of the range) is 30 to 50 times worse than the MLP on the cube. Variable
-  geometry is a much harder problem, and 1000 sponges are few for it (all models overfit).
-- *Data quality caps the score*: the training data comes from non-converged coarse meshes, and contains
-  rare numerical artefacts. A better model cannot beat the error of its data.
-- *GNNs do not transfer across meshes*: they must be used on meshes like the training ones.
-- *GNO*: a small cold bias on fine meshes (node average instead of volume average), a higher cost
-  (neighbour search, 6.8 GB of GPU memory with batches of 4), and random neighbour sampling, which
-  makes its predictions depend slightly on the draw.
-- *Scope*: one material, one heated face, spherical holes, and one output time. Real parts would need
-  more varied geometry, and probably the whole time history.
+- *Accuracy*: an error of 4 °C (about 6 % of the range) is 40 to 60 times larger than that of the
+  MLP on the cube. Variable geometry is a much harder problem, and 1000 sponges is a small dataset
+  for it (all models overfit).
+- *Data quality*: the training data comes from coarse, non-converged meshes and contains rare
+  numerical artefacts. A model cannot be more accurate than its data.
+- *Mesh transfer*: all three models are less accurate on much finer meshes than the training
+  meshes.
+- *GNO*: no consistent gain over the GNNs, a higher cost (neighbour search, 7.26 M parameters,
+  recomputation of every round during training) and random neighbour sampling, which makes the
+  predictions depend slightly on the draw.
+- *Scope*: one material, one heated face, spherical cavities and a single output time. Real parts
+  would require more varied geometries and probably the complete time history.
 ]
-

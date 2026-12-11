@@ -35,6 +35,10 @@ class GNN(SurrogateModel):
         ``--hidden`` option of the command line works).
     layers : int
         Number of message-passing rounds.
+    exclude_inputs : sequence of str
+        Inputs the model ignores (default ``("r", "res")``: hole radius and
+        mesh resolution, which describe the synthetic generator rather than
+        physical boundary conditions). Names absent from the dataset are skipped.
     """
 
     supported_datasets = (GraphDataset,)
@@ -43,20 +47,41 @@ class GNN(SurrogateModel):
         self,
         n_inputs: int,
         n_outputs: int,
+        input_names: Sequence[str] | None = None,
         hidden: int | Sequence[int] = 64,
         layers: int = 4,
+        exclude_inputs: Sequence[str] = ("r", "res"),
     ):
         super().__init__()
+        names = list(input_names) if input_names is not None else [f"in{i}" for i in range(n_inputs)]
+        if len(names) != n_inputs:
+            raise ValueError(f"{len(names)} input names for {n_inputs} inputs")
+        keep = [i for i, n in enumerate(names) if n not in exclude_inputs]
+        if not keep:
+            raise ValueError("All inputs were excluded.")
+        self.ignored_inputs = [n for n in names if n in exclude_inputs]
+        self.register_buffer("keep", torch.tensor(keep, dtype=torch.long), persistent=False)
+
         width = hidden if isinstance(hidden, int) else hidden[0]
-        self.encoder = _mlp(n_inputs, width)
+        self.encoder = _mlp(len(keep), width)
         self.message = nn.ModuleList(_mlp(2 * width, width) for _ in range(layers))
         self.update = nn.ModuleList(_mlp(2 * width, width) for _ in range(layers))
         self.head = nn.Linear(width, n_outputs)
 
     @classmethod
+    def from_spec(cls, spec, **kwargs):
+        return cls(spec.n_inputs, spec.n_outputs, input_names=spec.input_names, **kwargs)
+
+    @classmethod
     def add_cli_arguments(cls, parser):
         parser.add_argument("--hidden", type=int, help="width of the node states")
         parser.add_argument("--layers", type=int, help="number of message-passing rounds")
+        parser.add_argument(
+            "--exclude-inputs",
+            nargs="*",
+            metavar="NAME",
+            help="inputs ignored by the model ('--exclude-inputs' alone: none)",
+        )
 
     @classmethod
     def add_fit_arguments(cls, parser):
@@ -70,10 +95,10 @@ class GNN(SurrogateModel):
             0, dst, torch.ones(len(dst), device=x.device)
         ).clamp(min=1)
 
-        h = self.encoder(x)
+        h = self.encoder(x[:, self.keep])
         for message, update in zip(self.message, self.update):
             m = message(torch.cat([h[src], h[dst]], dim=1))  # one message per edge
-            mean = torch.zeros_like(h).index_add_(0, dst, m) / degree[:, None]
+            mean = torch.zeros_like(h, dtype=m.dtype).index_add_(0, dst, m) / degree[:, None]
             h = h + update(torch.cat([h, mean], dim=1))
         return self.head(h)
 

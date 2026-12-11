@@ -155,6 +155,12 @@ def load_spec(csv_path: str | Path) -> DatasetSpec:
     if sidecar.exists():
         return DatasetSpec.from_dict(json.loads(sidecar.read_text(encoding="utf-8")))
 
+    if csv_path.suffix != ".csv":
+        raise ValueError(
+            f"{csv_path.name} has no description file '{sidecar.name}'. "
+            "Create it (see DatasetSpec) so models can check compatibility."
+        )
+
     with csv_path.open() as f:
         n_cols = len(f.readline().strip().split(","))
     legacy = legacy_spec()
@@ -225,6 +231,8 @@ class Dataset(ABC):
     """
 
     kind: ClassVar[str] = ""  # set by @register_dataset
+    #: Default file extension written by :func:`save_dataset`.
+    file_extension: ClassVar[str] = ".csv"
 
     #: Parameters of the simulation behind this kind (a dataset can vary those with a range).
     params: ClassVar[dict[str, config.Param]] = config.CUBE_PARAMS
@@ -423,6 +431,13 @@ def load_dataset(path: str | Path) -> Dataset:
     return get_dataset_class(spec.kind).from_csv(path, spec)
 
 
+def _is_dataset_file(path: Path) -> bool:
+    """True for dataset data files (``.csv`` or ``.npz`` excluding legacy ``*_edges.npz``)."""
+    return path.is_file() and (
+        path.suffix == ".csv" or (path.suffix == ".npz" and not path.name.endswith("_edges.npz"))
+    )
+
+
 def save_dataset(
     n: int,
     folder: str | Path = DEFAULT_DATA_DIR,
@@ -432,7 +447,7 @@ def save_dataset(
     workers: int = 1,
     ranges: dict[str, tuple[float, float]] | None = None,
 ) -> Path:
-    """Generate ``n`` simulations of ``kind``; write a timestamped CSV and its JSON sidecar.
+    """Generate ``n`` simulations of ``kind``; write a timestamped dataset file and its JSON sidecar.
 
     ``input_names=None`` varies the default parameters of the kind. ``ranges``
     replaces the sampling ranges of ``simulations/config.py`` for some of them.
@@ -444,21 +459,29 @@ def save_dataset(
     dataset = dataset_class.generate(
         n, input_names, name=stem, seed=seed, workers=workers, ranges=ranges
     )
-    path = dataset.save(Path(folder) / f"{stem}.csv")
+    path = dataset.save(Path(folder) / f"{stem}{dataset_class.file_extension}")
     print(f"Dataset saved in: {path} ({dataset.spec.describe()})")
     return path
 
 
 def resolve_dataset(name_or_path: str | Path, data_dir: str | Path = DEFAULT_DATA_DIR) -> Path:
-    """Return the CSV path for a file path or a bare dataset name in ``data_dir``."""
+    """Return the dataset path for a file path or a bare dataset name in ``data_dir``."""
     candidate = Path(name_or_path)
     if candidate.is_file():
         return candidate
     data_dir = Path(data_dir)
-    for option in (data_dir / candidate, data_dir / f"{candidate}.csv"):
+    for option in (
+        data_dir / candidate,
+        data_dir / f"{candidate}.npz",
+        data_dir / f"{candidate}.csv",
+    ):
         if option.is_file():
             return option
-    available = [p.stem for p in sorted(data_dir.glob("*.csv"))] if data_dir.is_dir() else []
+    available = (
+        [p.stem for p in sorted(data_dir.iterdir()) if _is_dataset_file(p)]
+        if data_dir.is_dir()
+        else []
+    )
     raise FileNotFoundError(
         f"Dataset '{name_or_path}' not found (looked in '{data_dir}'). "
         f"Available: {available or 'none'}"
@@ -466,9 +489,14 @@ def resolve_dataset(name_or_path: str | Path, data_dir: str | Path = DEFAULT_DAT
 
 
 def list_datasets(data_dir: str | Path = DEFAULT_DATA_DIR):
-    """List ``(csv_path, spec_or_None, error_or_None)`` for every CSV in ``data_dir``."""
+    """List ``(path, spec_or_None, error_or_None)`` for every dataset in ``data_dir``."""
+    data_dir = Path(data_dir)
+    if not data_dir.is_dir():
+        return []
     out = []
-    for path in sorted(Path(data_dir).glob("*.csv")):
+    for path in sorted(data_dir.iterdir()):
+        if not _is_dataset_file(path):
+            continue
         try:
             out.append((path, load_spec(path), None))
         except ValueError as exc:

@@ -18,7 +18,10 @@ TESTS = {res: D / f"sponge_test_res{res}.csv" for res in (7, 12, 18, 25)}
 CONFIGS = {
     "gnn": dict(model="gnn", model_kwargs={"hidden": 64, "layers": 4}, batch_size=4),
     "gnn8": dict(model="gnn", model_kwargs={"hidden": 64, "layers": 8}, batch_size=4),
-    "gno": dict(model="gno", batch_size=4),
+    # deeper GNO: bf16 and batches of 16 for speed (gradient checkpointing keeps memory low);
+    # learning rate: 1e-3, 2e-3 and 4e-3 compared over 15 epochs; scaling it up with the batch gave no gain
+    "gno": dict(model="gno", model_kwargs={"hidden": 256, "layers": 12}, batch_size=16, lr=1e-3,
+                precision="bf16"),
 }
 names = sys.argv[1:] or list(CONFIGS)
 results = json.loads((OUT / "sponge_results.json").read_text()) if (OUT / "sponge_results.json").exists() else {}
