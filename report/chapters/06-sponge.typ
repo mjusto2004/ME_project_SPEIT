@@ -31,7 +31,7 @@ same small networks are applied at every node, so a single model applies to any 
   ($h_i <- h_i + "update"(h_i, "mean message")$).
 + A linear layer maps the final state to the temperature.
 
-Two versions were trained, with $L = 4$ rounds (142 k parameters) and $L = 8$ rounds (274 k), using
+Two versions had been trained, with $L = 4$ rounds (142 k parameters) and $L = 8$ rounds (274 k), using
 batches of 4 sponges and Adam with a cosine schedule over 100 epochs (less than 10 minutes each on
 the GPU).
 
@@ -62,7 +62,7 @@ distances (@fig-receptive).]
   standard message passing (GNN), whose neighbours are the nodes linked by an edge. Right: GNO,
   whose neighbours are the nodes within a fixed physical radius (green ball). On the coarse mesh
   (a) both neighbourhoods have a similar size. On the fine mesh (b) the GNN neighbourhood shrinks
-  with the edge length, while the GNO ball keeps the same size and contains many more nodes.],
+  with the edge length, while the GNO ball keeps the same size and contains much more nodes.],
 ) <fig-receptive>
 
 *Method* (`models/gno.py`, based on the graph kernel network of Li et al. @li2020gkn).
