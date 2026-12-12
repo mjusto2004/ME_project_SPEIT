@@ -42,7 +42,7 @@ The main design decisions, and the problem each one addresses, are the following
   simulation in both the training and the test sets, and the test error would be strongly
   underestimated.
 - *Evaluation* (`infer`). Errors are computed per simulation and reported with confidence
-  intervals; an independent test set is generated with a different seed, and a warning is issued
+  intervals; an independent test set is generated with a different seed and a warning is issued
   when test parameters lie outside the training ranges.
 - *Visual inspection.* A 3D viewer based on PyVista displays the reference,
   predicted and error fields side by side, with a cutting plane to inspect the interior of the part.
