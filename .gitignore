@@ -37,7 +37,12 @@ notes/
 
 data/
 
+# Report compilation inputs (report/results): re-include the folder, then
+# ignore its generated contents except the files the Typst sources read.
+!report/results/
+report/results/*
 !report/results/cube_learning_curve.json
 !report/results/cube_limits.json
 !report/results/sponge_results.json
 !report/results/sponge_stats.json
+!report/results/cube_coord_curve.json
