@@ -26,7 +26,7 @@ data. The thermal time constant of the cube is $tau approx rho c V \/ (h A) appr
 i.e. about 1.1 h for $h = 100$ and 2.2 h for $h = 50$. At $t = 10 space 000 "s" approx 2.8 "h"$,
 strongly cooled parts are close to steady state, where the temperature is set by $Phi_0 \/ h$,
 whereas weakly cooled parts are still heating up, and their temperature also depends on $T_0$ and
-on time. Cases with low $h$ are therefore expected to be the most difficult to learn; this is
+on time. Cases with low $h$ are therefore expected to be the most difficult to learn; this is indeed
 confirmed by every model in the following chapters.]
 
 == Dataset 1: fixed cube (`field` and `pointwise` kinds) <sec-cube-data>
@@ -98,7 +98,7 @@ sampling was therefore retained.]
 
 == Dataset 2: random sponges (`graph` kind) <sec-sponge-data>
 
-To approach the variability of real parts, the geometry was randomised. Each sample is the unit
+Now to approach the variability of real parts, the geometry was randomised. Each sample is the unit
 cube from which 1 to 20 spherical cavities of the same radius $r in [0.05, 0.3] "m"$ are removed,
 with random centres; a sample in which the cavities split the cube into several pieces is rejected
 and drawn again. Heat enters through one of the six outer faces, chosen at random, and convection
